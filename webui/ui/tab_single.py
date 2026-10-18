@@ -170,8 +170,11 @@ def build(ctx: BuildContext):
     with gr.Tab("Single image", id="single", interactive=False) as single_tab:
         with gr.Row(equal_height=True):
             with gr.Column():
+                # elem_id: static/image_drag_replace.js lets a new image
+                # be dropped onto an already loaded one.
                 single_image = gr.Image(
-                    type="filepath", label="Image", sources=["upload"]
+                    type="filepath", label="Image", sources=["upload"],
+                    elem_id="single_image",
                 )
             with gr.Column():
                 single_trigger = gr.Textbox(

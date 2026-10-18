@@ -67,6 +67,7 @@ import platform
 import socket
 import sys
 import time
+from pathlib import Path
 
 # Must be set before `import gradio` - some of its telemetry checks read
 # this at import time, not just when building a Blocks instance. The ui
@@ -328,6 +329,20 @@ def _ui_port_in_use(wait: float = 3.0) -> bool:
         time.sleep(0.5)
 
 
+IMAGE_DRAG_REPLACE_JS_PATH = Path(__file__).resolve().parent / "static" / "image_drag_replace.js"
+
+
+def _build_head() -> str:
+    """The HTML for demo.launch(head=...): Review's tag autocomplete, then
+    static/image_drag_replace.js (drop a new image onto a loaded one)."""
+    head = tag_vocab.build_autocomplete_head(state.current_cfg)
+    try:
+        head += f"\n<script>{IMAGE_DRAG_REPLACE_JS_PATH.read_text(encoding='utf-8')}</script>"
+    except OSError as exc:
+        log.warning("Could not read %s - dropping onto a loaded image won't replace it: %s", IMAGE_DRAG_REPLACE_JS_PATH, exc)
+    return head
+
+
 def main() -> None:
     if _ui_port_in_use():
         print(
@@ -344,7 +359,7 @@ def main() -> None:
     demo.queue()
     demo.launch(
         server_port=UI_PORT, footer_links=[], css=ALL_CSS, inbrowser=True,
-        head=tag_vocab.build_autocomplete_head(state.current_cfg),
+        head=_build_head(),
     )
 
 
