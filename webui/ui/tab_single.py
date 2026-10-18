@@ -117,9 +117,11 @@ def _is_gradio_temp_upload(path: Path) -> bool:
 
 
 def clear_single_result_ui() -> tuple[str, str]:
-    """Wired to the image box's own .change() - fires on upload, clear, or
-    replace, so a stale caption/status from a previous image never lingers
-    next to a new or now-empty image slot.
+    """Wired to the image box's .upload() and .clear() - a new image or an
+    emptied slot, so a stale caption/status from a previous image never
+    lingers next to it. Not .change(): that also fired when switching back
+    to the tab, wiping the caption of the still-loaded image. (A drop onto
+    a loaded image is a clear + upload - see static/image_drag_replace.js.)
     """
     return "", ""
 
@@ -223,7 +225,8 @@ def build(ctx: BuildContext):
             lambda text: gr.update(interactive=bool(text.strip())),
             [single_caption], [single_save_btn],
         )
-        single_image.change(clear_single_result_ui, [], [single_caption, single_infotext])
+        single_image.upload(clear_single_result_ui, [], [single_caption, single_infotext])
+        single_image.clear(clear_single_result_ui, [], [single_caption, single_infotext])
 
     return SimpleNamespace(
         tab=single_tab,
