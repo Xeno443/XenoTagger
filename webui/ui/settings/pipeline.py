@@ -206,25 +206,38 @@ def _variant_list(backend: Backend, cfg: AppConfig) -> tuple[gr.State, gr.State]
             return current[:i] + current[i + 1:], next(_versions)
         return remove
 
-    @gr.render(inputs=[variants], triggers=[version.change])
+    # concurrency_limit=1: page load triggers this twice at once, and two
+    # parallel renders both keep their listeners (Gradio's cleanup of the
+    # previous render's listeners assumes renders run one at a time) -
+    # every field then had two, mismatched with the browser's fields:
+    # edits never reached `variants` and one Remove removed two rows.
+    @gr.render(inputs=[variants], triggers=[version.change], concurrency_limit=1)
     def _rows(current):
         for i, v in enumerate(current):
             # Not equal_height: the field grows with its text, the rest
-            # of the row stays one line high.
+            # of the row stays one line high. interactive=True explicitly:
+            # rendered components don't get Gradio's "is an event input"
+            # default, so any with a value came out read-only.
             with gr.Row():
-                on = gr.Checkbox(value=v["on"], show_label=False, container=False, scale=0, min_width=30)
+                on = gr.Checkbox(
+                    value=v["on"], show_label=False, container=False, scale=0, min_width=30, interactive=True,
+                )
                 name = gr.Textbox(
                     value=v["name"], placeholder="Name", show_label=False, container=False,
-                    scale=1, min_width=120,
+                    scale=1, min_width=120, interactive=True,
                 )
                 value = gr.Textbox(
                     value=v["value"], placeholder=backend.variant_label, show_label=False,
-                    container=False, scale=4, lines=1, max_lines=8,
+                    container=False, scale=4, lines=1, max_lines=8, interactive=True,
                 )
                 remove = gr.Button("Remove", scale=0, min_width=80)
-            on.input(_setter(i, "on"), [on, variants], [variants])
-            name.input(_setter(i, "name"), [name, variants], [variants])
-            value.input(_setter(i, "value"), [value, variants], [variants])
+            # .change, not .input: a Textbox's input fires only on key
+            # presses (a mouse paste never sent it), and .input's default
+            # trigger mode dropped keystrokes typed while one was in flight -
+            # .change defaults to always sending the latest value.
+            on.change(_setter(i, "on"), [on, variants], [variants])
+            name.change(_setter(i, "name"), [name, variants], [variants])
+            value.change(_setter(i, "value"), [value, variants], [variants])
             remove.click(_remover(i), [variants], [variants, version])
 
     add = gr.Button("Add variant", size="sm")
