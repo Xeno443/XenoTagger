@@ -13,3 +13,4 @@ webui/config/settings.json
 webui/config/models_cache.json
 webui/logs/
 __pycache__/
+dragfix.md
