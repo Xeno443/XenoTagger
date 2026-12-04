@@ -1,0 +1,201 @@
+# Settings - Pipeline
+
+The pipeline decides what happens to an image when you caption it: which
+tagger and captioners run, and how their output is put together into the
+caption file a trainer reads. [Single image](tab-single-image.md),
+[Batch processing](tab-batch-processing.md) and the command line all
+caption through the pipeline. [Review](tab-review.md) works without it,
+except for **Recaption**.
+
+This is the first Settings sub-tab.
+
+## How a caption is made
+
+For `wolf.png`, the tagger runs first. Every captioner then writes one
+caption, and llama-server writes one per checked variant. Each result is
+a **piece**. The pieces are stored in `wolf.xtag.json`, and `wolf.txt` is
+put together from them:
+
+```
+wolf.png
+  1. Hydra                 -> piece "hydra"        (tags)
+  2. llama-server "long"   -> piece "llama-long"   (gets the tags)
+  3. llama-server "short"  -> piece "llama-short"  (gets the tags)
+  4. Furrence2             -> piece "furrence2"    (gets the tags)
+        |
+        v
+  wolf.xtag.json (every piece) -> wolf.txt
+```
+
+`wolf.txt` with the trigger word `wolfy` and tags on their own line:
+
+```
+wolfy, A grey anthropomorphic wolf with a bushy tail stands upright in a sunlit forest clearing ...
+wolfy, An anthro wolf with grey fur standing among trees.
+wolfy, A grey wolf stands in a forest, smiling.
+wolfy, anthro, wolf, solo, standing, forest, smiling, grey fur
+```
+
+One line per caption is what trainers like OneTrainer expect when they
+pick a random line per epoch. Every line has to describe the image
+correctly on its own.
+
+## Starting and stopping
+
+- **Start pipeline** - loads every backend set to **Run**. It saves
+  pending Settings changes first. If one backend fails to load, the ones
+  already loaded are unloaded again, so it's all or nothing.
+- **Stop pipeline** - unloads them again. A llama-server this session
+  didn't start (External mode, or one that was already running) is left
+  running.
+- **Restart pipeline** - Stop, then Start. Use it after changing settings.
+- **Start pipeline at launch** - starts the pipeline when the app opens.
+
+Single image and Batch processing can only be used while the pipeline is
+started and every backend in it is running. Otherwise you land on Review.
+
+A started pipeline keeps the settings it was started with. When you save
+a change while it runs, you get "Restart the pipeline to apply them";
+nothing is stopped for you.
+
+Each backend's box has a light:
+
+- 🟢 running
+- 🟡 set up, not running
+- 🔴 something is missing (model, install) and **Run** is disabled, or it
+  stopped unexpectedly. A crash during a Batch run stops the batch.
+
+**Interrupt** (on Single, Batch and Review): the first click stops after
+the current step (llama-server stops mid-caption within a moment). A
+second click stops the pipeline.
+
+Backends load in a fixed order: Hydra and Furrence2 first, llama-server
+last. llama-server's GPU layers default to "auto", so it fits itself into
+whatever VRAM the others left free, with the rest on the CPU.
+
+## Backends
+
+There's one box per backend, in this order: Hydra, llama-server,
+Furrence2. **Run** includes it in the pipeline. Each backend's own
+settings stay on its own Settings sub-tab.
+
+- **Hydra** (tagger) - e621 tags. At most one tagger runs. Its tags go to
+  every captioner that uses them, exactly as Hydra's own settings filter
+  them. See [Settings - Hydra](tab-settings-hydra.md).
+- **llama-server** (captioner) - a vision model. Its **variants** are
+  named prompts: each checked variant writes its own caption, so one
+  image can get a long, a medium and a short caption. A prompt containing
+  `{tags}` gets Hydra's tags put in at that spot, which needs Hydra set to
+  Run. **Add variant** adds a row, **Remove** deletes one. See
+  [Settings - Llama](tab-settings-llama.md).
+- **Furrence2** (captioner) - writes one caption from the image and
+  Hydra's tags, so it needs Hydra. Its caption length is on its own
+  sub-tab.
+
+Variant names become part of the piece names (`llama-long`), so they can
+only use letters, digits, `-` and `_`, and two variants can't share a name
+(case doesn't count). Anything that keeps the pipeline from starting is
+listed under the buttons with a ⚠.
+
+## Output
+
+How the pieces are written into `wolf.txt`. The **Preview** at the bottom
+shows the result with made-up captions and tags.
+
+- **Trigger word at the start of every line** and **Trigger word** - the
+  word put in front of every line, unless the line already starts with
+  it. The trigger word also prefills the trigger field on Single and
+  Batch. Each image keeps the trigger it was captioned with.
+- **Tag handling**:
+  - "On their own line" - the tags are one more line, as in the example
+    above.
+  - "Appended to every caption" - every caption line ends with the tags:
+    `wolfy, A grey wolf stands in a forest, smiling. anthro, wolf, solo, ...`
+  - "Not written (only fed to captioners)" - the tags only go into the
+    prompts. Useful for a model you train without tags.
+- **Tag separator** - what goes between tags, `, ` by default.
+- **Tag style** - `grey fur` or `grey_fur`.
+
+Output settings never need the models again. They're applied whenever
+`wolf.txt` is written, which happens when a run writes the image or you
+save it in Review.
+
+## The caption files
+
+For `wolf.png`:
+
+- `wolf.xtag.json` - the trigger word and every piece. Each piece keeps
+  its text, the model that made it, when it was made, and for
+  llama-server the prompt. A piece you edited by hand gets "edited". If
+  the last run couldn't finish the image, the reason is stored here too.
+- `wolf.txt` - always put together from every piece in the json, in a
+  fixed order: llama-server's variants in the order of the variant list,
+  then Furrence2, then the tags (as set in Output). This is the only file
+  a trainer reads.
+
+Every piece in the json ends up in `wolf.txt`, including pieces of a
+variant you have since removed or unchecked. To get rid of those lines,
+delete the piece in [Review](tab-review.md).
+
+A `wolf.txt` without a json was written outside the pipeline (by hand,
+another tool, or XenoTagger v0.8). Such images are left alone unless you
+choose "Delete all pieces and start over". If `wolf.png` and `wolf.jpg`
+are in the same folder, they would share their caption files, so both
+are skipped until one is renamed.
+
+## Images that already have captions
+
+Batch processing's **Already captioned images** setting, or
+`--existing` on the command line:
+
+| Choice | `--existing` | What happens |
+|---|---|---|
+| Only add what's missing | `missing` (default) | Only pieces the image doesn't have yet are made, for example a variant you just added. Complete images are skipped. |
+| Redo this pipeline's pieces, keep the others | `redo` | Everything the pipeline makes is made again. Other pieces in the json stay. |
+| Delete all pieces and start over | `replace` | A new json with only what the pipeline makes. Also replaces outside captions and damaged jsons. |
+
+Batch always starts on "Only add what's missing". The trigger word counts
+as one of the pieces: "missing" keeps an image's trigger, the other two
+use the trigger field.
+
+If a step fails, the pieces that worked are kept and the reason is stored
+in the json, but no `wolf.txt` is written. The next "missing" run makes
+only what failed. An interrupted "missing" run keeps what it made so
+far; "redo" and "replace" leave the image as it was.
+
+## Example setups
+
+**Tags only.** Run Hydra only. `wolf.txt` is the tag line, with the
+trigger word in front.
+
+**Several caption lengths.** Run Hydra and llama-server with three
+variants, each with `{tags}`, and tag handling "On their own line". Put
+the tags first in the prompt and give word counts; "long" and "short"
+alone tend to come out the same length:
+
+| Variant | Prompt |
+|---|---|
+| `long` | `Reference tags for this image, predicted automatically and possibly wrong: {tags}. Describe the image in one paragraph of 150 to 200 words. Do not list the tags. Avoid meta phrases like "This image shows".` |
+| `medium` | `Reference tags ...: {tags}. Describe the image in about 80 words. ...` |
+| `short` | `Reference tags ...: {tags}. Describe the image in one sentence of at most 30 words. ...` |
+
+The tags help the model with details it would miss, but they can be
+wrong, and the model will often repeat a wrong tag.
+
+**Captions without tags in the file.** As above, but tag handling "Not
+written": the tags still help the prompts, and `wolf.txt` only has
+captions.
+
+**Small and fast.** Hydra and Furrence2, no llama-server. Both are small
+enough for most GPUs, but Furrence2 takes Hydra's tags almost as they
+are, wrong ones included.
+
+## Related
+
+- [Settings - Hydra](tab-settings-hydra.md) / [Settings - Llama](tab-settings-llama.md) - each backend's own settings.
+- [Review tab](tab-review.md) - edit or delete pieces image by image.
+- [Batch processing tab](tab-batch-processing.md) - caption a whole folder.
+
+---
+
+[Manual home](README.md) · [Settings - Llama →](tab-settings-llama.md)

@@ -43,6 +43,7 @@ automatically every two seconds.
 
 | Sub-tab | Purpose |
 |---|---|
+| [Pipeline](tab-settings-pipeline.md) | What runs when you caption (tagger, captioners, llama variants), Start/Stop, how `wolf.txt` is put together, and the caption files. |
 | [Llama](tab-settings-llama.md) | Server connection mode, backend install, model-server parameters, and prompt/generation settings. |
 | [Hydra](tab-settings-hydra.md) | Hydra tag classifier install, load state, and tagging behavior. |
 | [Image resizing](tab-settings-image-resizing.md) | Downscaling images before they are sent to the vision model. |
