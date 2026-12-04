@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -234,6 +234,23 @@ class AppConfig:
     pipeline_tag_separator: str = ", "
     pipeline_tag_style: str = "spaces"  # or "underscores"
     pipeline_start_at_launch: bool = False
+
+    # Review's "Save when moving to another image" checkbox, saved as soon
+    # as it's clicked (on the Review tab, not Settings). UI-only - not in
+    # the pipeline's start-time comparison (see NOT_PIPELINE_KEYS).
+    review_save_on_move: bool = False
+
+
+# Keys that don't affect a started pipeline - changing one never asks for
+# a restart (ui.pipeline_status' restart_needed).
+NOT_PIPELINE_KEYS = ("review_save_on_move",)
+
+
+def pipeline_relevant(cfg: AppConfig) -> AppConfig:
+    """cfg with NOT_PIPELINE_KEYS at their defaults - compare two of these
+    to tell whether a started pipeline is out of date."""
+    defaults = AppConfig()
+    return replace(cfg, **{k: getattr(defaults, k) for k in NOT_PIPELINE_KEYS})
 
 
 def load() -> AppConfig:

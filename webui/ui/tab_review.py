@@ -1,61 +1,102 @@
-"""Review tab."""
+"""Review tab - browse a folder's images and edit their captions: a
+trigger box and one box per piece of the image's caption json, or one
+wolf.txt box for an image without one. core.review does the file work;
+this is only its page.
+
+State (gr.State, per browser tab):
+  - items_state: list[core.review.ReviewItem], the scanned folder.
+  - index_state: the shown image's index, -1 if none.
+  - loaded_state: core.review.Loaded of the shown image - the baseline
+    unsaved changes are measured against.
+  - shown_state: what the boxes show when (re-)rendered - {"texts": {box
+    key: text}, "deleted": [box keys]}. Box keys: piece ids, TRIGGER,
+    core.review.OWN_BOX. Written only by actions (load, Delete/Restore,
+    Save), never while typing.
+  - version_state: the boxes' gr.render trigger - a fresh value re-renders
+    them.
+  - pending_state: the move (←/→, table, Scan, Clear, Send to Review)
+    waiting on the unsaved-changes bar, None when it's hidden.
+
+Moving away from unsaved changes: with "Save when moving" on they're
+saved first (a failed save stays on the image); otherwise the Save/
+Recaption row turns into "Unsaved changes in wolf.png. [Save] [Cancel]
+[Ignore]" - save then move / stay / move without saving.
+
+The boxes' values are never copied into a State on .change: Gradio fires
+.change when a re-render sets a box's value too, and those events raced
+the render that replaced them (stale values recorded as edits, a piece
+deleted on the next Save). Instead every action that needs the boxes
+(Save, ←/→, table, Scan, Clear, Browse, Delete/Restore, Batch's "Send to
+Review") is wired inside the render with the boxes as inputs, so it reads
+what's in them at click time; the preview listens to .input/.blur, which a
+re-render doesn't fire. The render runs on page load (ctx.on_load bumps
+version_state) so those listeners exist before the first Scan.
+
+gr.render rules from CLAUDE.md: only version_state triggers it,
+interactive=True explicitly, concurrency_limit=1. The hydra box keeps
+elem_id "review_tags_box" for static/tag_autocomplete.js (its
+MutationObserver re-attaches after a re-render).
+
+Recaption (enabled while the pipeline is usable, like Single/Batch):
+pipeline.process_file on the shown image as the "review" operation, with
+Interrupt - mode "redo" (the pipeline's pieces remade, the others and the
+saved trigger kept; unsaved edits aren't saved first), or "replace" after
+a confirm bar for a hand-written wolf.txt or an unreadable json
+(core.review.recaption_mode). It runs outside the render; a .then inside
+the render then reloads the image, keeping what's in the boxes of pieces
+it didn't remake. While it runs, nav/Save are disabled (run_controls) and
+Delete/Restore do nothing (a re-render would drop that .then).
+"""
 
 from __future__ import annotations
 
+import itertools
 import logging
 import queue
 import threading
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Optional
 
 import gradio as gr
 import pandas as pd
 from PIL import Image as PILImage
 
-from core.batch import (
-    ISSUE_SUFFIX, NLP_SUFFIX, TAGS_SUFFIX, ReviewItem, review_item_status, scan_review_status,
-)
+from backends import BACKENDS
+from core import config as config_mod
+from core import pipeline, review
+from core.review import Loaded, ReviewItem
+from ui import pipeline_status, state
 from ui.context import BuildContext
 from ui.dialogs import browse_directory_ui
-from ui.operation import current_operation, interrupt_button_ui, operation_lock
+from ui.operation import (
+    COL_HIDDEN, COL_SHOWN, INTERRUPT_RESET, current_operation, interrupt_button_ui, operation_blocked_by,
+    operation_end, operation_lock, operation_should_stop, operation_start,
+)
 from ui.operation import run_controls_update as run_controls_update_for
 
 log = logging.getLogger("app")  # fixed name, see app.py
 
-# ---------------------------------------------------------------- Review tab
-#
-# Browse a directory's images and captions side by side, edit inline, and
-# re-run captioning on just the one currently shown - no automated bad-
-# caption detection (see status column instead), matching how TagGUI and
-# similar tools handle this: a human looks, a human decides.
-#
-# State lives in two gr.State components (Gradio has no server-side
-# per-session storage otherwise): review_items_state (list[ReviewItem],
-# the current directory's scan_review_status() snapshot) and
-# review_index_state (int, which item is currently shown, -1 if none).
-# No separate "loaded baseline" state - _review_maybe_save compares
-# against a fresh read of each file's current on-disk content instead,
-# same statelessness as the rest of this module.
-#
-# Recaption is its own "review" operation kind, so the Single tab's own
-# Interrupt doesn't light up while Review is the one running, and it
-# still mutually excludes against Single/Batch. It's parked until Review
-# moves onto the pipeline's piece files - see RECAPTION_PARKED.
+_versions = itertools.count(1)  # fresh values for version_state / scan_request_state
+TRIGGER = "\ttrigger"  # the trigger box's key - can't collide with a piece id
+_TAGGERS = {b.id for b in BACKENDS if b.role == "tagger"}
+_EMPTY_SHOWN = {"texts": {}, "deleted": []}
+_VIEW_LEN = 9  # len(view_outputs)
 
 
-def _review_status_table(items: list[ReviewItem], current_index: int = -1):
-    """Builds review_table's value, highlighting current_index's row (the
-    image currently loaded in the Caption/Tags fields) via a pandas
-    Styler - gr.Dataframe(value=...) natively accepts a Styler (checked
-    its constructor signature: `pd.DataFrame | Styler | ...`), so this
-    needs no custom CSS (see this project's CSS house rule). Uses
-    --table-row-focus, the same theme variable Gradio's own Dataframe
-    already applies to a hovered row's background, so the highlight
-    matches whatever theme/light-dark mode is active automatically rather
-    than a hardcoded color."""
-    df = pd.DataFrame(
-        [[item.path.name, item.status] for item in items], columns=["File", "Status"],
-    )
+# ------------------------------------------------------------------ helpers
+
+def _piece_ids() -> list[str]:
+    """What the saved pipeline settings make per image - for "Missing pieces"."""
+    return pipeline.make_plan(state.current_cfg, BACKENDS).piece_ids
+
+
+def _status_table(items: list[ReviewItem], current_index: int = -1):
+    """The File/Status table, the shown image's row highlighted through a
+    pandas Styler (gr.Dataframe accepts one; --table-row-focus is the
+    theme's own hover color, so no custom CSS)."""
+    df = pd.DataFrame([[item.path.name, item.status] for item in items], columns=["File", "Status"])
     if not (0 <= current_index < len(df)):
         return df
     return df.style.apply(
@@ -67,263 +108,374 @@ def _review_status_table(items: list[ReviewItem], current_index: int = -1):
     )
 
 
-def _review_tags_enabled(item: ReviewItem) -> bool:
-    """Whether the Tags field should be interactive for this item.
-
-    The real switch isn't "does this item currently show split fields" -
-    it's whether a .txt.nlp/.txt.tags sidecar has ever been committed to
-    disk for it (by a batch run, or an earlier Review save - see
-    _review_maybe_save's own docstring for the full two-phase model this
-    mirrors). Tags is disabled only for a pure legacy/flat caption: .txt
-    exists and neither sidecar ever has - editing that caption always just
-    rewrites .txt directly, never spins up a lone .txt.nlp on its own.
-    Recomputed fresh wherever needed rather than cached, same
-    statelessness as scan_review_status() itself."""
-    txt_path = item.path.with_suffix(".txt")
-    has_txt = txt_path.exists()
-    has_nlp = Path(f"{txt_path}{NLP_SUFFIX}").exists()
-    has_tags = Path(f"{txt_path}{TAGS_SUFFIX}").exists()
-    return (has_nlp or has_tags) or not has_txt
-
-
-def _review_load(items: list[ReviewItem], index: int):
-    """Returns (image, caption_text, tags_text, tags_enabled) for
-    items[index], or (None, "", "", True) if index is out of range.
-    Caption prefers .txt.nlp content (falling back to .txt when there's no
-    .txt.nlp to draw the prose-only part from); Tags is .txt.tags content,
-    or empty if there is none."""
-    if not items or not (0 <= index < len(items)):
-        return None, "", "", True
-    item = items[index]
+def _open_image(path: Path):
+    # gr.Image won't serve a file outside CWD/temp - hand it image data.
     try:
-        with PILImage.open(item.path) as img:
-            image = img.copy()
+        with PILImage.open(path) as img:
+            return img.copy()
     except OSError as exc:
-        log.warning("Review: could not load image %s: %s", item.path, exc)
-        image = None
-
-    txt_path = item.path.with_suffix(".txt")
-    nlp_path = Path(f"{txt_path}{NLP_SUFFIX}")
-    tags_path = Path(f"{txt_path}{TAGS_SUFFIX}")
-    has_txt = txt_path.exists()
-    has_nlp = nlp_path.exists()
-    has_tags = tags_path.exists()
-
-    def _read(p: Path) -> str:
-        try:
-            return p.read_text(encoding="utf-8")
-        except OSError as exc:
-            log.warning("Review: could not read %s: %s", p, exc)
-            return ""
-
-    if has_nlp:
-        caption = _read(nlp_path)
-    elif has_txt:
-        caption = _read(txt_path)
-    else:
-        caption = ""
-    tags_text = _read(tags_path) if has_tags else ""
-    tags_enabled = (has_nlp or has_tags) or not has_txt
-
-    return image, caption, tags_text, tags_enabled
+        log.warning("Review: could not load image %s: %s", path, exc)
+        return None
 
 
-def _review_maybe_save(items: list[ReviewItem], index: int, current_caption: str, current_tags: str) -> None:
-    """Auto-save on navigate-away. Never writes an empty file, and never
-    deletes/blanks an existing one just because a field was cleared -
-    clearing text to retype it should never delete a caption by accident.
-
-    Two-phase model keyed on whether a .txt.nlp/.txt.tags sidecar already
-    exists ("committed") - not the same question as whether Tags is
-    currently enabled (see _review_tags_enabled):
-
-    - Not yet committed (no .txt.nlp, no .txt.tags exist yet): the two
-      fields aren't independent yet. Only if BOTH are non-empty is a real
-      split born now - .txt.nlp/.txt.tags get created alongside .txt. If
-      only one is non-empty, nothing sidecar-shaped is created - that
-      content goes straight into .txt alone (this is also exactly what
-      happens when editing a plain flat caption, since Tags is disabled -
-      and so always empty - whenever .txt exists with no sidecar yet).
-    - Already committed: each field is independent - a non-empty, changed
-      field updates its own sidecar; an empty field is left alone. .txt
-      gets resynced from whatever's currently non-empty in either field
-      whenever anything changed - which, since a missing .txt's "current
-      content" reads as "", also naturally covers a Sidecar-only item (no
-      .txt yet) picking one up the first time it's touched, with no
-      separate case needed for that.
-    """
-    if not items or not (0 <= index < len(items)):
-        return
-    item = items[index]
-    txt_path = item.path.with_suffix(".txt")
-    nlp_path = Path(f"{txt_path}{NLP_SUFFIX}")
-    tags_path = Path(f"{txt_path}{TAGS_SUFFIX}")
-    has_txt = txt_path.exists()
-    has_nlp = nlp_path.exists()
-    has_tags = tags_path.exists()
-    committed = has_nlp or has_tags
-
-    cap = current_caption or ""
-    tags = current_tags or ""
-    cap_nonempty = cap.strip() != ""
-    tags_nonempty = tags.strip() != ""
-
-    def _read(p: Path) -> str:
-        try:
-            return p.read_text(encoding="utf-8")
-        except OSError:
-            return ""
-
-    wrote = False
-    if committed or (cap_nonempty and tags_nonempty):
-        if cap_nonempty:
-            old_nlp = _read(nlp_path) if has_nlp else ""
-            if cap != old_nlp:
-                nlp_path.write_text(cap, encoding="utf-8")
-                wrote = True
-        if tags_nonempty:
-            old_tags = _read(tags_path) if has_tags else ""
-            if tags != old_tags:
-                tags_path.write_text(tags, encoding="utf-8")
-                wrote = True
-
-    combined = "\n".join(text for text, nonempty in ((cap, cap_nonempty), (tags, tags_nonempty)) if nonempty)
-    if combined:
-        old_txt = _read(txt_path) if has_txt else ""
-        if combined != old_txt:
-            txt_path.write_text(combined, encoding="utf-8")
-            wrote = True
-
-    if wrote:
-        Path(f"{txt_path}{ISSUE_SUFFIX}").unlink(missing_ok=True)
-        item.status = review_item_status(item.path)
-        log.info("Review: saved caption for %s", item.path)
+def _initial_shown(loaded: Loaded) -> dict:
+    if loaded.kind == "json":
+        texts = {TRIGGER: loaded.trigger or ""}
+        texts.update({p: d["text"] for p, d in loaded.pieces.items()})
+        return {"texts": texts, "deleted": []}
+    return {"texts": {review.OWN_BOX: loaded.text}, "deleted": []}
 
 
-def _review_position_text(items: list[ReviewItem], index: int, prefix: str = "") -> str:
+def _shown_texts(shown: dict) -> dict[str, Optional[str]]:
+    """shown_state's texts with deleted boxes as None."""
+    return {k: (None if k in shown["deleted"] else t) for k, t in shown["texts"].items()}
+
+
+def _split(texts: dict[str, Optional[str]]) -> tuple[Optional[str], dict[str, Optional[str]]]:
+    """Box texts -> (trigger, pieces/own text) as core.review takes them."""
+    texts = dict(texts)
+    return texts.pop(TRIGGER, None), texts
+
+
+def _preview(loaded: Optional[Loaded], texts: dict[str, Optional[str]]) -> str:
+    if loaded is None:
+        return ""
+    trigger, rest = _split(texts)
+    return review.preview(state.current_cfg, BACKENDS, loaded, trigger, rest)
+
+
+def _position_text(items: list[ReviewItem], index: int) -> str:
     if not items:
         return "No images found."
     if not (0 <= index < len(items)):
         return f"{len(items)} image(s) found."
     item = items[index]
-    return f"{prefix}{index + 1}/{len(items)} - {item.path.name} ({item.status})"
+    return f"{index + 1}/{len(items)} - {item.path.name} ({item.status})"
 
 
-def review_scan_ui(directory_str: str):
-    directory = Path(directory_str) if directory_str else None
-    if not directory or not directory.is_dir():
-        log.warning("Review: not a directory: %s", directory_str)
-        return f"Not a directory: {directory_str}", [], -1, None, "", gr.update(value="", interactive=True), _review_status_table([])
-
-    items = scan_review_status(directory)
-    log.info("Review: scanned %s - %d image(s)", directory, len(items))
-    if not items:
+def _view(items: list[ReviewItem], index: int, note: str = "") -> tuple:
+    """Every output of view_outputs for showing items[index] fresh from
+    disk (nothing if index is out of range). note goes in front of the
+    infotext."""
+    if not items or not (0 <= index < len(items)):
+        info = " - ".join(t for t in (note, _position_text(items, -1)) if t)
         return (
-            f"No images found in {directory}", items, -1, None, "",
-            gr.update(value="", interactive=True), _review_status_table(items),
+            info, items, -1, None, None, _EMPTY_SHOWN, next(_versions), gr.update(value="", visible=False),
+            _status_table(items),
         )
-
-    image, caption, tags, tags_enabled = _review_load(items, 0)
+    item = items[index]
+    loaded = review.load(item.path, state.current_cfg, BACKENDS, item.conflict)
+    shown = _initial_shown(loaded)
+    parts = [note, _position_text(items, index)]
+    if loaded.error:
+        parts.append(loaded.error)
+    if missing := review.missing(loaded, _piece_ids()):
+        parts.append("Missing: " + ", ".join(missing))
+    if loaded.issue:
+        parts.append("Last run: " + "; ".join(loaded.issue.splitlines()))
     return (
-        _review_position_text(items, 0),
-        items, 0,
-        image, caption, gr.update(value=tags, interactive=tags_enabled),
-        _review_status_table(items, 0),
+        " - ".join(p for p in parts if p), items, index, _open_image(item.path),
+        loaded, shown, next(_versions),
+        # Only a json image has a wolf.txt to preview - an own caption's box is the file.
+        gr.update(value=_preview(loaded, _shown_texts(shown)), visible=loaded.kind == "json"),
+        _status_table(items, index),
     )
 
 
-def review_clear_ui(items: list[ReviewItem], index: int, current_caption: str, current_tags: str):
-    """Resets the whole Review tab - directory field, scanned table, and
-    the currently loaded item - back to its just-opened state. Saves any
-    pending edit on the current item first, same as navigating away via
-    Prev/Next/the table."""
-    _review_maybe_save(items, index, current_caption, current_tags)
-    return (
-        "", _review_position_text([], -1), [], -1, None, "",
-        gr.update(value="", interactive=True), _review_status_table([]),
+def _save(items, index, loaded: Loaded, texts) -> review.SaveResult:
+    item = items[index]
+    trigger, rest = _split(texts)
+    result = review.save(item.path, state.current_cfg, BACKENDS, loaded, trigger, rest)
+    item.status = review.item_status(item.path, _piece_ids(), item.conflict)
+    if not result.ok:
+        log.warning("Review: %s", result.message)
+    return result
+
+
+# ---- moving to another image (←/→, table, Scan, Clear, Send to Review)
+#
+# An action is a small dict kept in pending_state while the unsaved-changes
+# bar asks what to do: {"go": index}, {"scan": directory} or {"clear": True}.
+# Every action handler returns act_outputs: [review_dir, *view_outputs,
+# pending_state, bar_row, bar_text, buttons_row].
+
+_BAR_HIDDEN = (None, gr.update(visible=False), gr.update(), gr.update(visible=True))
+
+
+def _perform(action: dict, items: list[ReviewItem], note: str = "") -> tuple:
+    """(review_dir update, *view outputs) for carrying out `action`."""
+    if "clear" in action:
+        return ("", *_view([], -1, note))
+    if "scan" in action:
+        directory_str = action["scan"]
+        directory = Path(directory_str) if directory_str else None
+        if not directory or not directory.is_dir():
+            log.warning("Review: not a directory: %s", directory_str)
+            return (gr.update(), *_view([], -1, f"Not a directory: {directory_str}"))
+        new_items = review.scan(directory, _piece_ids())
+        log.info("Review: scanned %s - %d image(s)", directory, len(new_items))
+        return (gr.update(), *_view(new_items, 0 if new_items else -1, note))
+    if not items:
+        return (gr.update(), *_view(items, -1, note))
+    return (gr.update(), *_view(items, min(len(items) - 1, max(0, action["go"])), note))
+
+
+def _stay(message: str, pending: Optional[dict], bar: bool, name: str = "") -> tuple:
+    """act_outputs that keep the shown image (and its unsaved boxes)."""
+    bar_updates = (
+        (pending, gr.update(visible=True), f"Unsaved changes in {name}.", gr.update(visible=False))
+        if bar else _BAR_HIDDEN
+    )
+    return (gr.update(), message, *(gr.update() for _ in range(_VIEW_LEN - 1)), *bar_updates)
+
+
+def _attempt(action, items, index, loaded: Optional[Loaded], texts, save_on_move) -> tuple:
+    """Carries out `action` unless the shown image has unsaved changes:
+    then "Save when moving" saves first (staying if that fails), else the
+    bar asks."""
+    note = ""
+    if loaded is not None and 0 <= index < len(items):
+        trigger, rest = _split(texts)
+        if review.is_dirty(loaded, trigger, rest):
+            name = items[index].path.name
+            if not save_on_move:
+                return _stay(f"Unsaved changes in {name}.", action, True, name)
+            result = _save(items, index, loaded, texts)
+            if not result.ok:
+                return _stay(result.message, None, False)
+            note = result.message
+    return (*_perform(action, items, note), *_BAR_HIDDEN)
+
+
+def _bar_ignore_ui(pending, items):
+    """The bar's Ignore: carry out the pending action, dropping the edits."""
+    if not pending:
+        return _stay("", None, False)
+    return (*_perform(pending, items), *_BAR_HIDDEN)
+
+
+def _bar_cancel_ui():
+    """The bar's Cancel: stay on the image, edits kept."""
+    return None, gr.update(visible=False), gr.update(), gr.update(visible=True)
+
+
+def _save_on_move_ui(value: bool) -> None:
+    with state.config_lock:
+        state.current_cfg = replace(state.current_cfg, review_save_on_move=bool(value))
+        config_mod.save(state.current_cfg)
+    log.info("Review: save when moving %s", "on" if value else "off")
+
+
+def _box_label(piece: str, data: dict) -> str:
+    parts = [piece] + [data[k] for k in ("model", "made") if data.get(k)]
+    label = " · ".join(parts)
+    if data.get("edited"):
+        label += f" (edited {data['edited']})"
+    return label
+
+
+def scan_request_value() -> int:
+    """A fresh value for build()'s scan_request (Batch's "Send to Review")."""
+    return next(_versions)
+
+
+# ------------------------------------------------------------------ handlers
+#
+# Made per render by _handlers(): each closes over the shown image's
+# Loaded, the rendered box keys and which of them are deleted, and takes
+# the boxes' values as its last arguments.
+
+def _handlers(loaded: Optional[Loaded], keys: list[str], shown: dict):
+    deleted = set(shown["deleted"])
+
+    def texts_of(values) -> dict[str, Optional[str]]:
+        return {k: (None if k in deleted else v) for k, v in zip(keys, values)}
+
+    def attempt(action, items, index, save_on_move, values):
+        return _attempt(action, items, index, loaded, texts_of(values), save_on_move)
+
+    def scan(directory_str, items, index, save_on_move, *values):
+        return attempt({"scan": directory_str}, items, index, save_on_move, values)
+
+    def clear(items, index, save_on_move, *values):
+        """Back to the just-opened state (directory field included)."""
+        return attempt({"clear": True}, items, index, save_on_move, values)
+
+    def go(step):
+        def move(items, index, save_on_move, *values):
+            return attempt({"go": index + step}, items, index, save_on_move, values)
+        return move
+
+    # evt first: Gradio injects SelectData into a positional parameter
+    # (after *values it would be keyword-only, never filled).
+    def select(evt: gr.SelectData, items, index, save_on_move, *values):
+        if _recaptioning():  # the table can't be disabled (see _REVIEW_NAV_BUSY)
+            return _stay(gr.update(), None, False)
+        row = evt.index[0] if isinstance(evt.index, (list, tuple)) else evt.index
+        return attempt({"go": row}, items, index, save_on_move, values)
+
+    def save(items, index, *values):
+        if loaded is None or not (0 <= index < len(items)) or _recaptioning():
+            return tuple(gr.update() for _ in range(_VIEW_LEN))
+        return _view(items, index, _save(items, index, loaded, texts_of(values)).message)
+
+    def after_recaption(result, items, index, *values):
+        """Reloads the image after a Recaption: the remade pieces from disk,
+        every other box keeps what's in it now (unsaved edits too)."""
+        if not result or not (0 <= index < len(items)):
+            return tuple(gr.update() for _ in range(_VIEW_LEN))
+        item = items[index]
+        item.status = review.item_status(item.path, _piece_ids(), item.conflict)
+        out = list(_view(items, index, result["message"]))
+        new_loaded, new_shown = out[4], out[5]
+        if result["mode"] == "redo" and loaded is not None and loaded.kind == "json" and new_loaded.kind == "json":
+            current = dict(zip(keys, values))
+            for key in keys:
+                if key in result["new"] or key not in new_shown["texts"]:
+                    continue
+                if key in deleted:
+                    new_shown["deleted"].append(key)
+                    new_shown["texts"][key] = shown["texts"].get(key, "")
+                else:
+                    new_shown["texts"][key] = current[key]
+            out[7] = gr.update(value=_preview(new_loaded, _shown_texts(new_shown)), visible=True)
+        return tuple(out)
+
+    def bar_save(pending, items, index, *values):
+        """The bar's Save: save, then carry out the pending action."""
+        if loaded is None or not (0 <= index < len(items)) or not pending:
+            return _stay("", None, False)
+        result = _save(items, index, loaded, texts_of(values))
+        if not result.ok:
+            return _stay(result.message, pending, True, items[index].path.name)
+        return (*_perform(pending, items, result.message), *_BAR_HIDDEN)
+
+    def toggle(key):
+        def flip(*values):
+            if _recaptioning():
+                return gr.update(), gr.update(), gr.update()
+            # Every box keeps its current text; a deleted box keeps the
+            # text it had when deleted (in shown), for Restore.
+            texts = dict(shown["texts"])
+            texts.update({k: v for k, v in zip(keys, values) if k not in deleted})
+            now_deleted = deleted ^ {key}
+            new_shown = {"texts": texts, "deleted": sorted(now_deleted)}
+            return new_shown, next(_versions), _preview(loaded, _shown_texts(new_shown))
+        return flip
+
+    def preview(*values):
+        return _preview(loaded, texts_of(values))
+
+    return SimpleNamespace(
+        scan=scan, clear=clear, prev=go(-1), next=go(1), select=select, save=save, bar_save=bar_save,
+        toggle=toggle, preview=preview, after_recaption=after_recaption,
     )
 
 
-def review_prev_ui(items: list[ReviewItem], index: int, current_caption: str, current_tags: str):
-    _review_maybe_save(items, index, current_caption, current_tags)
-    new_index = max(0, index - 1) if items else -1
-    image, caption, tags, tags_enabled = _review_load(items, new_index)
-    return (
-        _review_position_text(items, new_index), items, new_index,
-        image, caption, gr.update(value=tags, interactive=tags_enabled), _review_status_table(items, new_index),
-    )
+# ------------------------------------------------------------------ Recaption
 
-
-def review_next_ui(items: list[ReviewItem], index: int, current_caption: str, current_tags: str):
-    _review_maybe_save(items, index, current_caption, current_tags)
-    new_index = min(len(items) - 1, index + 1) if items else -1
-    image, caption, tags, tags_enabled = _review_load(items, new_index)
-    return (
-        _review_position_text(items, new_index), items, new_index,
-        image, caption, gr.update(value=tags, interactive=tags_enabled), _review_status_table(items, new_index),
-    )
-
-
-def review_table_select_ui(
-    items: list[ReviewItem], index: int, current_caption: str, current_tags: str, evt: gr.SelectData,
-):
+def _recaptioning() -> bool:
     with operation_lock:
         op = current_operation()
-        if op is not None and op.kind == "review":
-            return tuple(gr.update() for _ in range(7))
-    _review_maybe_save(items, index, current_caption, current_tags)
-    row = evt.index[0] if isinstance(evt.index, (list, tuple)) else evt.index
-    image, caption, tags, tags_enabled = _review_load(items, row)
-    return (
-        _review_position_text(items, row), items, row,
-        image, caption, gr.update(value=tags, interactive=tags_enabled), _review_status_table(items, row),
-    )
+        return op is not None and op.kind == "review"
 
 
-# Mirrors RUN_IDLE/RUN_BUSY from the Single-image tab - reused here
-# since Review's nav controls (prev/next/table/dir/browse/scan) need the
-# exact same "disabled while a 'single'-kind operation is running
-# anywhere" treatment as part of the requirement that recaptioning
-# disables the rest of this tab's navigation, not just morph its own
-# button. See run_controls_update below and app.py's _update_ui_status.
-#
-# review_table's own slot is deliberately always a no-op gr.update(),
-# never interactive=True/False - it's built interactive=False at
-# construction and must stay that way, since _review_status_table()
-# hands it a pandas Styler for the current-row highlight and Gradio's
-# Dataframe.postprocess silently discards a Styler (with a console
-# warning) whenever interactive is True. Blocking a row click during an
-# active recaption is instead handled server-side in
-# review_table_select_ui, not via this client-side flag.
-_REVIEW_NAV_BUSY = (
-    gr.update(interactive=False), gr.update(interactive=False), gr.update(),
-    gr.update(interactive=False), gr.update(interactive=False), gr.update(interactive=False),
-    gr.update(interactive=False),
-)
-_REVIEW_NAV_IDLE = (
-    gr.update(interactive=True), gr.update(interactive=True), gr.update(),
-    gr.update(interactive=True), gr.update(interactive=True), gr.update(interactive=True),
-    gr.update(interactive=True),
-)
-# 3 (recaption_col, interrupt_col, interrupt_btn) + 7 (_REVIEW_NAV_BUSY/IDLE
-# width - prev/next/table/dir/browse/scan/clear) = 10 - must match
-# running_state/idle_state's length below exactly, so it's a named constant
-# rather than a repeated magic number.
-_REVIEW_STATE_NOOP = tuple(gr.update() for _ in range(10))
+# recaption_ui's outputs after the first five (see build): run_controls.
+_CONTROLS_NOOP = tuple(gr.update() for _ in range(12))
 
 
-# Recaption is parked until Review moves onto the pipeline's piece files
-# (v0.9 step 3, part 6): it ran the old llama+Hydra caption path, which the
-# pipeline replaced. The button stays (disabled, see run_controls_update).
-RECAPTION_PARKED = "Recaption comes back with the Review update (it moves onto the pipeline's files)."
+def recaption_ui(confirmed: bool, items, index):
+    """Recaption's click (confirmed=False) and the confirm bar's Recaption
+    (True). Outputs: infotext, recaption_result_state, confirm_col,
+    confirm_text, buttons_col, *run_controls. recaption_result_state gets
+    {"mode", "new", "message"} when the json changed (None otherwise) - the
+    render's after_recaption .then reads it."""
+    def out(info, result=None, confirm: Optional[str] = None, controls=_CONTROLS_NOOP):
+        bar = (
+            (gr.update(visible=True), confirm, gr.update(visible=False)) if confirm
+            else (gr.update(visible=False), gr.update(), gr.update(visible=True))
+        )
+        return (info, result, *bar, *controls)
+
+    if not (0 <= index < len(items)):
+        yield out("No image shown.")
+        return
+    item = items[index]
+    if item.conflict:
+        yield out(review.CONFLICT_MESSAGE)
+        return
+    blocked = operation_blocked_by()
+    if blocked:
+        yield out(blocked)
+        return
+    plan = pipeline.running_plan()
+    if plan is None:
+        yield out("Start the pipeline first (Settings -> Pipeline).")
+        return
+    mode, warning, trigger = review.recaption_mode(item.path)
+    if warning and not confirmed:
+        yield out(gr.update(), confirm=warning)
+        return
+
+    operation_start("review", f"Recaptioning {item.path.name}")
+    try:
+        running = (gr.update(), COL_HIDDEN, COL_SHOWN, INTERRUPT_RESET, *_REVIEW_NAV_BUSY)
+        idle = (gr.update(), COL_SHOWN, COL_HIDDEN, INTERRUPT_RESET, *_REVIEW_NAV_IDLE)
+        yield out(f"Recaptioning {item.path.name}...", controls=running)
+
+        q: "queue.Queue" = queue.Queue()
+        holder: dict = {}
+
+        def should_stop() -> bool:
+            return operation_should_stop("review") or bool(pipeline_status.snapshot().not_ready)
+
+        def worker():
+            try:
+                holder["result"] = pipeline.process_file(
+                    plan, item.path, trigger, mode, should_stop, lambda stage: q.put(stage),
+                )
+            except Exception as exc:  # noqa: BLE001 - surface to UI, don't crash app
+                log.exception("Recaption failed")
+                holder["error"] = str(exc)
+            q.put(None)
+
+        threading.Thread(target=worker, daemon=True).start()
+        while (stage := q.get()) is not None:
+            yield out(f"Recaptioning {item.path.name} - {stage}", controls=running)
+
+        if "error" in holder:
+            yield out(f"Recaption failed: {holder['error']}", controls=idle)
+            return
+        r = holder["result"]
+        message = {
+            "done": f"Recaptioned {item.path.name} ({', '.join(r.image.new) or 'nothing new'}).",
+            "failed": "Recaption failed: " + "; ".join(r.image.errors),
+            "interrupted": "Recaption interrupted - nothing changed.",
+            "skipped": f"Not recaptioned: {r.reason}.",
+        }[r.status]
+        log.info("Review: %s", message)
+        changed = r.status in ("done", "failed")
+        result = {"mode": mode, "new": r.image.new, "message": message} if changed else None
+        yield out(message, result=result, controls=idle)
+    finally:
+        operation_end()
 
 
-def review_recaption_ui(items: list[ReviewItem], index: int, current_caption: str):
-    yield gr.update(), gr.update(), RECAPTION_PARKED, *_REVIEW_STATE_NOOP
+def _recaption_for(confirmed: bool):
+    def run(items, index):
+        yield from recaption_ui(confirmed, items, index)
+    return run
+
+
+def _confirm_cancel_ui():
+    return gr.update(visible=False), gr.update(visible=True)
 
 
 def interrupt_review_ui():
     return interrupt_button_ui("review")
+
+
+# ------------------------------------------------------------------ build
 
 def build(ctx: BuildContext):
     with gr.Tab("Review", id="review") as review_tab:
@@ -341,33 +493,106 @@ def build(ctx: BuildContext):
             )
             review_next_btn = gr.Button("→", scale=1, min_width=60)
 
-        with gr.Row():
-            with gr.Column() as review_recaption_col:
-                review_recaption_btn = gr.Button("Recaption")
-            # Separate component from review_recaption_btn on purpose,
-            # same reasoning as every other Interrupt in this app - see
-            # the Operation tracking section.
-            with gr.Column(visible=False) as review_interrupt_col:
-                review_interrupt_btn = gr.Button("Interrupt", variant="stop")
+        items_state = gr.State([])
+        index_state = gr.State(-1)
+        loaded_state = gr.State(None)
+        shown_state = gr.State(_EMPTY_SHOWN)
+        version_state = gr.State(0)
+        scan_request_state = gr.State(0)
 
-        review_caption = gr.Textbox(label="Caption", lines=4, interactive=True)
-        # Always visible now - interactive= (not visible=) is what
-        # toggles based on _review_tags_enabled(), since a flat
-        # legacy caption still has nothing to show here, just
-        # nothing to edit either. A plain Textbox, not a
-        # gr.Dropdown - a Dropdown with the full e621 vocabulary as
-        # its `choices` was confirmed unusably slow (a known,
-        # unfixed Gradio limitation, not a tuning problem - see the
-        # elem_id below). elem_id is what lets
-        # static/tag_autocomplete.js (injected via
-        # core.tag_vocab.build_autocomplete_head, see
-        # demo.launch(head=...) in app.py) attach its own hand-rolled
-        # popup to this field specifically - review_caption
-        # deliberately has no elem_id and is never touched by it.
-        review_tags = gr.Textbox(
-            label="Tags", lines=2, interactive=True,
-            elem_id="review_tags_box",
-        )
+        # Built below the boxes; the render only uses these when it runs,
+        # which is after build().
+        late = SimpleNamespace()
+
+        # concurrency_limit=1: two renders at once leave both renders'
+        # listeners alive - doubled events.
+        @gr.render(inputs=[loaded_state, shown_state], triggers=[version_state.change], concurrency_limit=1)
+        def _boxes(loaded: Optional[Loaded], shown: dict):
+            keys: list[str] = []
+            boxes: list[gr.Textbox] = []
+            toggles: list[tuple[str, gr.Button]] = []
+            deleted = set(shown["deleted"])
+            if loaded is not None and loaded.kind == "json":
+                rows = [(TRIGGER, "trigger", "Trigger word")]
+                rows += [(p, p, _box_label(p, d)) for p, d in loaded.pieces.items()]
+                for key, name, label in rows:
+                    gone = key in deleted
+                    with gr.Row():
+                        box = gr.Textbox(
+                            value="" if gone else shown["texts"].get(key, ""),
+                            label=f"{name} - deleted on Save" if gone else label,
+                            lines=1 if key == TRIGGER else 2, max_lines=20, scale=8, interactive=not gone,
+                            elem_id="review_tags_box" if key in _TAGGERS else None,
+                        )
+                        toggles.append((key, gr.Button("Restore" if gone else "Delete", scale=0, min_width=90)))
+                    keys.append(key)
+                    boxes.append(box)
+            elif loaded is not None:
+                own = loaded.kind == "own"
+                boxes.append(gr.Textbox(
+                    value=shown["texts"].get(review.OWN_BOX, ""),
+                    label="wolf.txt (own caption)" if own else "wolf.txt (read-only)",
+                    lines=3, max_lines=20, interactive=own,
+                ))
+                keys.append(review.OWN_BOX)
+
+            h = _handlers(loaded, keys, shown)
+            act = late.act_outputs
+            nav = [items_state, index_state, late.save_on_move, *boxes]
+
+            for key, button in toggles:
+                button.click(h.toggle(key), boxes, [shown_state, version_state, late.preview])
+            for box in boxes:
+                # Not .change - a re-render fires that too (module docstring).
+                box.input(h.preview, boxes, [late.preview], trigger_mode="always_last")
+                box.blur(h.preview, boxes, [late.preview])
+            late.save_btn.click(h.save, [items_state, index_state, *boxes], late.view_outputs)
+            late.bar_save_btn.click(h.bar_save, [late.pending, items_state, index_state, *boxes], act)
+            review_scan_btn.click(h.scan, [review_dir, *nav], act)
+            scan_request_state.change(h.scan, [review_dir, *nav], act)
+            review_browse_btn.click(browse_directory_ui, [review_dir], [review_dir]).then(
+                h.scan, [review_dir, *nav], act,
+            )
+            review_clear_btn.click(h.clear, nav, act)
+            review_prev_btn.click(h.prev, nav, act)
+            review_next_btn.click(h.next, nav, act)
+            late.table.select(h.select, nav, act)
+            after = [late.recaption_result, items_state, index_state, *boxes]
+            for button, confirmed in ((late.recaption_btn, False), (late.confirm_btn, True)):
+                button.click(_recaption_for(confirmed), [items_state, index_state], late.recaption_outputs).then(
+                    h.after_recaption, after, late.view_outputs,
+                )
+
+        review_preview = gr.Textbox(label="wolf.txt (preview)", interactive=False, lines=2, visible=False)
+
+        with gr.Row(equal_height=True):
+            # The buttons, or in their place the unsaved-changes bar.
+            with gr.Column(scale=3) as review_buttons_col:
+                with gr.Row(equal_height=True):
+                    review_save_btn = gr.Button("Save", variant="primary", scale=1)
+                    with gr.Column(scale=1) as review_recaption_col:
+                        review_recaption_btn = gr.Button("Recaption")
+                    # Separate component from Recaption on purpose - see ui.operation.
+                    with gr.Column(scale=1, visible=False) as review_interrupt_col:
+                        review_interrupt_btn = gr.Button("Interrupt", variant="stop")
+            with gr.Column(scale=3, visible=False) as review_bar_col:
+                with gr.Row(equal_height=True):
+                    review_bar_text = gr.Markdown("Unsaved changes.")
+                    review_bar_save_btn = gr.Button("Save", variant="primary", scale=0, min_width=90)
+                    review_bar_cancel_btn = gr.Button("Cancel", scale=0, min_width=90)
+                    review_bar_ignore_btn = gr.Button("Ignore", scale=0, min_width=90)
+            # Recaption on a hand-written wolf.txt / unreadable json asks first.
+            with gr.Column(scale=3, visible=False) as review_confirm_col:
+                with gr.Row(equal_height=True):
+                    review_confirm_text = gr.Markdown("")
+                    review_confirm_btn = gr.Button("Recaption", variant="primary", scale=0, min_width=110)
+                    review_confirm_cancel_btn = gr.Button("Cancel", scale=0, min_width=90)
+            review_save_on_move = gr.Checkbox(
+                label="Save when moving to another image", value=state.current_cfg.review_save_on_move,
+                scale=2,
+            )
+        pending_state = gr.State(None)
+        recaption_result_state = gr.State(None)
 
         review_table = gr.Dataframe(
             headers=["File", "Status"], datatype=["str", "str"],
@@ -376,68 +601,72 @@ def build(ctx: BuildContext):
 
         review_infotext = gr.Textbox(show_label=False, container=False, interactive=False)
 
-        # See the Review tab's handler-function docstrings above for
-        # what each of these two actually holds.
-        review_items_state = gr.State([])
-        review_index_state = gr.State(-1)
-
-        _review_nav_outputs = [
-            review_infotext, review_items_state, review_index_state,
-            review_image, review_caption, review_tags, review_table,
+        late.view_outputs = [
+            review_infotext, items_state, index_state, review_image,
+            loaded_state, shown_state, version_state, review_preview, review_table,
         ]
-        review_browse_btn.click(browse_directory_ui, [review_dir], [review_dir]).then(
-            review_scan_ui, [review_dir], _review_nav_outputs
+        late.act_outputs = [
+            review_dir, *late.view_outputs, pending_state, review_bar_col, review_bar_text, review_buttons_col,
+        ]
+        late.preview = review_preview
+        late.save_btn = review_save_btn
+        late.bar_save_btn = review_bar_save_btn
+        late.pending = pending_state
+        late.save_on_move = review_save_on_move
+        late.table = review_table
+        run_controls = [
+            review_recaption_btn, review_recaption_col, review_interrupt_col, review_interrupt_btn,
+            review_prev_btn, review_next_btn, review_table,
+            review_dir, review_browse_btn, review_scan_btn, review_clear_btn, review_save_btn,
+        ]
+        late.recaption_btn = review_recaption_btn
+        late.confirm_btn = review_confirm_btn
+        late.recaption_outputs = [
+            review_infotext, recaption_result_state, review_confirm_col, review_confirm_text, review_buttons_col,
+            *run_controls,
+        ]
+        late.recaption_result = recaption_result_state
+
+        review_bar_ignore_btn.click(_bar_ignore_ui, [pending_state, items_state], late.act_outputs)
+        review_bar_cancel_btn.click(
+            _bar_cancel_ui, [], [pending_state, review_bar_col, review_bar_text, review_buttons_col],
         )
-        review_scan_btn.click(review_scan_ui, [review_dir], _review_nav_outputs)
-        review_clear_btn.click(
-            review_clear_ui,
-            [review_items_state, review_index_state, review_caption, review_tags],
-            [review_dir, *_review_nav_outputs],
-        )
-        review_prev_btn.click(
-            review_prev_ui,
-            [review_items_state, review_index_state, review_caption, review_tags],
-            _review_nav_outputs,
-        )
-        review_next_btn.click(
-            review_next_ui,
-            [review_items_state, review_index_state, review_caption, review_tags],
-            _review_nav_outputs,
-        )
-        review_table.select(
-            review_table_select_ui,
-            [review_items_state, review_index_state, review_caption, review_tags],
-            _review_nav_outputs,
-        )
-        review_recaption_btn.click(
-            review_recaption_ui,
-            [review_items_state, review_index_state, review_caption],
-            [
-                review_caption, review_tags, review_infotext,
-                review_recaption_col, review_interrupt_col, review_interrupt_btn,
-                review_prev_btn, review_next_btn, review_table,
-                review_dir, review_browse_btn, review_scan_btn, review_clear_btn,
-            ],
+        review_confirm_cancel_btn.click(_confirm_cancel_ui, [], [review_confirm_col, review_buttons_col])
+        review_save_on_move.input(_save_on_move_ui, [review_save_on_move], [])
+        # Components show their build-time value after a browser reload;
+        # the render has to run once so its listeners exist before Scan.
+        ctx.on_load(
+            lambda: (state.current_cfg.review_save_on_move, next(_versions)),
+            [], [review_save_on_move, version_state],
         )
         review_interrupt_btn.click(interrupt_review_ui, [], [review_interrupt_btn])
 
     return SimpleNamespace(
         tab=review_tab,
-        run_controls=[
-            review_recaption_btn, review_recaption_col, review_interrupt_col, review_interrupt_btn,
-            review_prev_btn, review_next_btn, review_table,
-            review_dir, review_browse_btn, review_scan_btn, review_clear_btn,
-        ],
+        run_controls=run_controls,
         dir=review_dir,
-        nav_outputs=_review_nav_outputs,
+        scan_request=scan_request_state,
     )
+
+
+# Nav controls (prev/next/table/dir/browse/scan/clear/Save), disabled while
+# Review itself recaptions. The table's slot is always a no-op: it must
+# stay interactive=False, or Gradio drops the highlight Styler - its
+# select handler refuses instead.
+_REVIEW_NAV_BUSY = (
+    gr.update(interactive=False), gr.update(interactive=False), gr.update(),
+    *(gr.update(interactive=False) for _ in range(5)),
+)
+_REVIEW_NAV_IDLE = (
+    gr.update(interactive=True), gr.update(interactive=True), gr.update(),
+    *(gr.update(interactive=True) for _ in range(5)),
+)
 
 
 def run_controls_update(op, ready: bool) -> tuple:
     """Updates for build()'s run_controls - the shared Recaption/Interrupt
-    four (see operation.run_controls_update), plus the nav controls, which
-    are disabled only while Review itself is recaptioning. Recaption is
-    parked (always disabled) - see RECAPTION_PARKED."""
+    four (see operation.run_controls_update; Recaption needs a usable
+    pipeline), plus the nav controls."""
     review_running = op is not None and op.kind == "review"
     review_nav = _REVIEW_NAV_BUSY if review_running else _REVIEW_NAV_IDLE
-    return (*run_controls_update_for("review", op, False), *review_nav)
+    return (*run_controls_update_for("review", op, ready), *review_nav)

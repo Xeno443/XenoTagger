@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 
 from backends import BACKENDS
 from core import pipeline
+from core.config import pipeline_relevant
 from ui import state
 from ui.notify import notify
 
@@ -76,7 +77,8 @@ def refresh() -> Snapshot:
 
     snap = Snapshot(
         state=st.state, usable=plan is not None and not not_ready, not_ready=not_ready,
-        restart_needed=plan is not None and plan.cfg != cfg, lights=lights, unavailable=unavailable,
+        restart_needed=plan is not None and pipeline_relevant(plan.cfg) != pipeline_relevant(cfg),
+        lights=lights, unavailable=unavailable,
     )
     with _lock:
         _snapshot = snap

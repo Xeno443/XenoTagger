@@ -14,7 +14,8 @@ Piece ids: a tagger's or variant-less captioner's backend id ("hydra",
 are raw - no trigger word, tags in spaces form, ", "-separated; only
 rendering applies the Output settings, so changing them never needs a
 model call. Each piece is "text" plus metadata: "made", "model", and
-whatever the backend adds (CaptionOutput.meta - llama's "prompt").
+whatever the backend adds (CaptionOutput.meta - llama's "prompt"), and
+"edited" once Review saved a hand edit (when; a redone piece drops it).
 trigger: "" = none on purpose, None (key missing) = not set yet. issue:
 why the last run couldn't finish the image, "" when it did.
 

@@ -30,8 +30,9 @@ Coordination of shared, process-wide state:
     job (single, batch, review) active, and has Interrupt been clicked.
     Also the mutual-exclusion gate - only one job at a time.
   - `current_cfg`/`config_lock` (ui/state.py): the read-modify-write of
-    current_cfg + config_mod.save() in Save settings and the Models tab's
-    "Set as active model", the only two places that rebind it.
+    current_cfg + config_mod.save() in Save settings, the Models tab's
+    "Set as active model" and Review's "Save when moving" checkbox, the
+    only places that rebind it.
   - `_session`/`_session_lock` (backends/llama/session.py): which
     llama-server this process started.
 
@@ -84,7 +85,6 @@ from ui.context import BuildContext
 from ui.css import ALL_CSS
 from ui.operation import current_operation, operation_lock, operation_status_text
 from ui.tab_debuglog import setup_debug_logging
-from ui.tab_review import review_scan_ui
 
 log = logging.getLogger("app")  # fixed name, not __name__ - which is "__main__"
                                   # when run directly (the real usage) but
@@ -147,9 +147,10 @@ def _goto_models_ui_for(backend_id: str):
 def _send_batch_to_review_ui(directory: str):
     """The Batch tab's "Send to Review" button - navigation + handoff of
     the directory field to the Review tab (same "explicitly assert every
-    destination" reasoning as _goto_backend_settings_ui). build_app chains
-    review_scan_ui after it."""
-    return gr.update(selected="review"), directory, "Review"
+    destination" reasoning as _goto_backend_settings_ui). A fresh
+    scan_request value makes Review scan it (its scan is wired inside the
+    boxes' render, which app.py can't reach - see tab_review)."""
+    return gr.update(selected="review"), directory, tab_review.scan_request_value(), "Review"
 
 
 def _startup_ui():
@@ -240,8 +241,9 @@ def build_app() -> gr.Blocks:
         # ---- Cross-tab wiring - each needs components from more than one tab.
 
         batch.send_review_btn.click(
-            _send_batch_to_review_ui, [batch.dir], [main_tabs, review.dir, current_tab_label_state]
-        ).then(review_scan_ui, [review.dir], review.nav_outputs)
+            _send_batch_to_review_ui, [batch.dir],
+            [main_tabs, review.dir, review.scan_request, current_tab_label_state],
+        )
         _goto_settings_outputs = [
             main_tabs, settings.settings_tabs, settings.current_subtab_state, current_tab_label_state,
         ]

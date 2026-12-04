@@ -18,7 +18,8 @@ Layers, bottom up:
     uploads). Pieces passed in as existing are reused, not regenerated.
   - render()/render_doc(): pieces -> caption text, no models. render() is
     also the Pipeline tab's preview; render_doc() renders every piece
-    given (a whole caption json) in the one fixed order.
+    given (a whole caption json) in the one fixed order (piece_order,
+    also Review's box order).
   - process_file(): the file layer for Batch/CLI - read the image's
     caption json, caption what the mode asks for, write the json, render
     <stem>.txt from every piece in it.
@@ -447,32 +448,45 @@ def render(cfg: AppConfig, captions: list[str], tag_names: Optional[list[str]], 
     return "\n".join(lines)
 
 
+def piece_order(cfg: AppConfig, backends: Iterable[Backend], piece_ids: Iterable[str]) -> list[str]:
+    """The one order for a caption json's pieces (wolf.txt's lines,
+    Review's boxes): registry order; a backend's variants in its current
+    variant-list order (cfg), ones no longer in it alphabetically after
+    those; pieces of no known backend last, alphabetically."""
+    remaining = set(piece_ids)
+    order: list[str] = []
+    for b in backends:
+        if not b.variant_label:
+            if b.id in remaining:
+                order.append(b.id)
+                remaining.discard(b.id)
+            continue
+        prefix = f"{b.id}-"
+        for v in variants_for(cfg, b):
+            if f"{prefix}{v['name']}" in remaining:
+                order.append(f"{prefix}{v['name']}")
+                remaining.discard(f"{prefix}{v['name']}")
+        leftovers = sorted(p for p in remaining if p.startswith(prefix))
+        order += leftovers
+        remaining.difference_update(leftovers)
+    return order + sorted(remaining)
+
+
 def render_doc(cfg: AppConfig, backends: Iterable[Backend], pieces: dict[str, str], trigger: Optional[str]) -> str:
     """render() for every piece given - whatever settings or models made
     them, so the same json always renders the same wolf.txt. A tagger's
-    piece is the tag line (several taggers' tags are merged). Captions in
-    registry order; a backend's variants in its current variant-list
-    order (cfg), ones no longer in it alphabetically after those; pieces
-    of no known backend last, alphabetically."""
-    remaining = dict(pieces)
+    piece is the tag line (several taggers' tags are merged), the rest are
+    captions in piece_order."""
+    backends = list(backends)
+    taggers = {b.id for b in backends if b.role == "tagger"}
     tag_names: Optional[list[str]] = None
     captions: list[str] = []
-    for b in backends:
-        if b.role == "tagger":
-            if b.id in remaining:
-                names = text_to_tags(remaining.pop(b.id))
-                tag_names = names if tag_names is None else tag_names + [n for n in names if n not in tag_names]
-        elif not b.variant_label:
-            if b.id in remaining:
-                captions.append(remaining.pop(b.id))
+    for piece in piece_order(cfg, backends, pieces):
+        if piece in taggers:
+            names = text_to_tags(pieces[piece])
+            tag_names = names if tag_names is None else tag_names + [n for n in names if n not in tag_names]
         else:
-            prefix = f"{b.id}-"
-            for v in variants_for(cfg, b):
-                if f"{prefix}{v['name']}" in remaining:
-                    captions.append(remaining.pop(f"{prefix}{v['name']}"))
-            for piece in sorted(p for p in remaining if p.startswith(prefix)):
-                captions.append(remaining.pop(piece))
-    captions += [remaining[p] for p in sorted(remaining)]
+            captions.append(pieces[piece])
     return render(cfg, captions, tag_names, trigger or "")
 
 

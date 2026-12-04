@@ -1,6 +1,6 @@
 """Process-wide app config shared by every tab. current_cfg is REBOUND
-(not mutated in place) by Save settings and the Models tab's "Set as
-active model", so always read it as `state.current_cfg` at call time - a
+(not mutated in place) by Save settings, the Models tab's "Set as active
+model" and Review's "Save when moving" checkbox, so always read it as `state.current_cfg` at call time - a
 `from ui.state import current_cfg` would freeze whatever it was at import.
 """
 
@@ -14,8 +14,8 @@ from core.config import AppConfig
 current_cfg: AppConfig = config_mod.load()
 
 # Guards the read-modify-write of current_cfg + config_mod.save() in
-# save_settings_ui() and models_action_ui() - the only two places that
-# mutate current_cfg wholesale. Without it, two overlapping saves (e.g.
+# save_settings_ui(), models_action_ui() and Review's _save_on_move_ui() -
+# the only places that mutate current_cfg wholesale. Without it, two overlapping saves (e.g.
 # two browser tabs) could each read a stale current_cfg and the second
 # write would silently clobber fields the first one just changed. Plain
 # Lock, not RLock like the session/operation locks - neither function calls back into

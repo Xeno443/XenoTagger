@@ -5,11 +5,8 @@ CLI implementation of this loop.
 Stateless like the rest of the pipeline: the only "state" is what's on
 disk next to each image (<stem>.xtag.json, <stem>.txt), derived fresh on
 every run - see core.pipeline.process_file for which images get skipped,
-filled in or captioned in each mode.
-
-Also still holds the Review tab's scan helpers (review_item_status,
-scan_review_status), which read the v0.8 sidecar names until Review is
-rebuilt on the caption json.
+filled in or captioned in each mode. find_images/name_conflicts are
+also Review's (core.review).
 """
 
 from __future__ import annotations
@@ -32,11 +29,6 @@ IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 # detail is a one-line reason/summary (errors, skip reason, piece notes).
 ProgressCallback = Callable[[int, int, Path, str, Optional[str], str], None]
 
-# Review tab only (v0.8 sidecars) - see the module docstring.
-ISSUE_SUFFIX = ".issue"
-NLP_SUFFIX = ".nlp"
-TAGS_SUFFIX = ".tags"
-
 
 @dataclass
 class BatchResult:
@@ -57,9 +49,10 @@ def find_images(directory: Path) -> list[Path]:
     )
 
 
-def _name_conflicts(images: list[Path]) -> set[Path]:
+def name_conflicts(images: list[Path]) -> set[Path]:
     """Images whose stem (ignoring case - Windows file names do) isn't
-    unique in the folder."""
+    unique in the folder - they'd share wolf.txt and wolf.xtag.json, so
+    Batch skips them and Review shows them read-only."""
     by_stem: dict[str, list[Path]] = {}
     for path in images:
         by_stem.setdefault(path.stem.lower(), []).append(path)
@@ -81,7 +74,7 @@ def run_batch(
     everything finished so far. on_stage gets (image_path, step label)
     before each model call."""
     images = find_images(Path(directory))
-    conflicts = _name_conflicts(images)
+    conflicts = name_conflicts(images)
     result = BatchResult(conflicts=sorted(conflicts))
     total = len(images)
     log.info("Starting batch: %d image(s) in %s (mode=%s)", total, directory, mode)
@@ -127,46 +120,3 @@ def run_batch(
         "stopped" if result.aborted else "complete", result.done, result.skipped, result.failed,
     )
     return result
-
-
-# ------------------------------------------------------------------ Review (v0.8 sidecars)
-
-@dataclass
-class ReviewItem:
-    path: Path
-    status: str  # see review_item_status() below for exactly what this can be
-
-
-def review_item_status(image_path: Path) -> str:
-    """Classifies a single image by which of .txt/.txt.nlp/.txt.tags/
-    .txt.issue exist next to it - shared by scan_review_status() below and
-    ui/tab_review.py's _review_maybe_save:
-
-    - "Captioned" - .txt exists, no .txt.nlp/.txt.tags sidecars.
-    - "Captioned (nlp)" / "Captioned (tags)" / "Captioned (nlp tags)" -
-      .txt exists alongside whichever of the two sidecars are also there.
-    - "Sidecar only (...)" - one or both sidecars exist but .txt doesn't.
-    - "Error" - no .txt, no sidecars, but a .txt.issue file exists.
-    - "New" - none of the above exist yet.
-    """
-    txt_path = image_path.with_suffix(".txt")
-    issue_path = Path(f"{txt_path}{ISSUE_SUFFIX}")
-    sidecars = [
-        name for name, suffix in (("nlp", NLP_SUFFIX), ("tags", TAGS_SUFFIX))
-        if Path(f"{txt_path}{suffix}").exists()
-    ]
-
-    if txt_path.exists():
-        return f"Captioned ({' '.join(sidecars)})" if sidecars else "Captioned"
-    if sidecars:
-        return f"Sidecar only ({' '.join(sidecars)})"
-    if issue_path.exists():
-        return "Error"
-    return "New"
-
-
-def scan_review_status(directory: Path) -> list[ReviewItem]:
-    """For the Review tab: every image in `directory` with its current
-    on-disk state (see review_item_status() above)."""
-    directory = Path(directory)
-    return [ReviewItem(path=p, status=review_item_status(p)) for p in find_images(directory)]
