@@ -1,5 +1,7 @@
 """The Review tab's file logic: a folder's images with their caption
 state, one image's caption loaded for editing, and saving the edits back.
+Single uses it too: its fresh result is a "json" Loaded that isn't on
+disk yet (preview, changed_pieces, piece_label), saved with save_new.
 
 Review is independent of the pipeline's settings: it shows every piece in
 an image's caption json (core.xtag), whatever settings or models made it.
@@ -204,11 +206,37 @@ def recaption_mode(image_path: Path) -> tuple[str, str, Optional[str]]:
     return "redo", "", doc.trigger if doc else None
 
 
+def piece_label(piece: str, data: dict) -> str:
+    """A piece box's label: "llama-long · <model> · <made>", plus when it
+    was hand-edited."""
+    label = " · ".join([piece] + [data[k] for k in ("model", "made") if data.get(k)])
+    if data.get("edited"):
+        label += f" (edited {data['edited']})"
+    return label
+
+
 @dataclass
 class SaveResult:
     ok: bool
     message: str
     reload: bool = False  # the files changed under Review - load the image again
+    doc: Optional[xtag.CaptionDoc] = None  # save_new: what was written
+
+
+def _apply(doc: xtag.CaptionDoc, loaded: Loaded, changes: dict[str, str], backends: list[Backend]) -> None:
+    """changed_pieces' result onto doc.pieces: "" deletes the piece, any
+    other text replaces it, keeping its metadata and adding "edited"."""
+    taggers = _tag_pieces(backends)
+    stamp = xtag.made_stamp()
+    for piece, text in changes.items():
+        if not text:
+            doc.pieces.pop(piece, None)
+            continue
+        # The doc's metadata wins - a Batch may have redone it meanwhile.
+        data = dict(doc.pieces.get(piece) or loaded.pieces[piece])
+        data["text"] = _clean(piece, text, taggers)
+        data["edited"] = stamp
+        doc.pieces[piece] = data
 
 
 def save(image_path: Path, cfg: AppConfig, backends: Iterable[Backend], loaded: Loaded,
@@ -234,17 +262,7 @@ def save(image_path: Path, cfg: AppConfig, backends: Iterable[Backend], loaded: 
         return SaveResult(False, f"Not saved: {xtag.doc_path(image_path).name} is gone.", reload=True)
 
     backends = list(backends)
-    taggers = _tag_pieces(backends)
-    stamp = xtag.made_stamp()
-    for piece, text in changes.items():
-        if not text:
-            doc.pieces.pop(piece, None)
-            continue
-        # The fresh read's metadata wins - a Batch may have redone it meanwhile.
-        data = dict(doc.pieces.get(piece) or loaded.pieces[piece])
-        data["text"] = _clean(piece, text, taggers)
-        data["edited"] = stamp
-        doc.pieces[piece] = data
+    _apply(doc, loaded, changes, backends)
     if trigger_changed:
         doc.trigger = _norm(trigger) or None
 
@@ -259,6 +277,24 @@ def save(image_path: Path, cfg: AppConfig, backends: Iterable[Backend], loaded: 
     log.info("Review: saved %s (%s)", image_path.name,
              ", ".join([*changes] + (["trigger"] if trigger_changed else [])))
     return SaveResult(True, f"Saved {txt.name}.")
+
+
+def save_new(txt_path: Path, cfg: AppConfig, backends: Iterable[Backend], loaded: Loaded,
+             trigger: str, texts: dict[str, Optional[str]]) -> SaveResult:
+    """Single's Save: loaded (kind "json", not on disk) holds the pieces
+    the pipeline just made; with the box edits applied they become a fresh
+    wolf.xtag.json next to txt_path - replacing one that's there, whatever
+    it held - and wolf.txt rendered from it. The trigger is stored as typed
+    ("" = none on purpose, like a run with an empty trigger field)."""
+    backends = list(backends)
+    doc = xtag.CaptionDoc(trigger=_norm(trigger), pieces={p: dict(d) for p, d in loaded.pieces.items()})
+    _apply(doc, loaded, changed_pieces(loaded, texts), backends)
+    if not doc.pieces:
+        return SaveResult(False, "Nothing to save - every box is empty.")
+    xtag.write(txt_path, doc)  # xtag only uses the stem: wolf.txt -> wolf.xtag.json
+    txt_path.write_text(render_doc(cfg, backends, doc.texts(), doc.trigger), encoding="utf-8")
+    log.info("Single: saved %s and %s", txt_path, xtag.doc_path(txt_path).name)
+    return SaveResult(True, f"Saved {txt_path} and {xtag.doc_path(txt_path).name}.", doc=doc)
 
 
 def _save_own(image_path: Path, text: Optional[str]) -> SaveResult:

@@ -1,25 +1,48 @@
 """Single image tab - one uploaded image through the started pipeline
-(core.pipeline.caption_pieces), shown as the rendered caption. Nothing is
-written next to the image; Save caption writes only the (possibly
-edited) text as <stem>.txt, no caption json - until Single is rebuilt on
-per-piece boxes (CLAUDE.md, v0.9 step 3)."""
+(core.pipeline.caption_pieces): a trigger box, one box per piece made and
+a read-only wolf.txt preview - Review's per-piece boxes for an image that
+isn't on disk.
+
+The result (made_state) is {"cfg", "loaded"}: the config the pipeline
+started with (the preview and Save render with it, like a Batch run) and
+a core.review.Loaded of kind "json" holding the pieces with their
+metadata (pipeline.piece_data). Edits work like Review's: a hand edit
+keeps the piece's metadata and adds "edited"; an empty box leaves the
+piece out (no Delete/Restore - nothing is on disk yet).
+
+Save asks where to write wolf.txt (an upload is always a temp copy -
+browsers never tell the page a file's real path) and writes wolf.xtag.json
+next to it, replacing one that's there (core.review.save_new). A new image
+(upload, drop, clear) or another Caption drops the result without asking.
+
+Render pattern from Review (see its module docstring for why): the boxes
+are a gr.render triggered only by version_state; their values never go
+into a State. Save and the preview are wired inside the render with the
+boxes as inputs (the fixed trigger box too); the preview listens to
+.input/.blur, which a re-render doesn't fire. interactive=True explicitly,
+concurrency_limit=1. The tagger's box has elem_id "single_tags_box" for
+static/tag_autocomplete.js.
+"""
 
 from __future__ import annotations
 
+import itertools
 import logging
-import os
 import queue
 import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Optional
 
 import gradio as gr
 
-from core import config as config_mod
-from core import pipeline
+from backends import BACKENDS
+from core import pipeline, review
+from core.review import Loaded
 from ui import pipeline_status, state
 from ui.context import BuildContext
+from ui.dialogs import ask_caption_path
 from ui.operation import (
     COL_HIDDEN, COL_SHOWN, INTERRUPT_RESET, RUN_BUSY, RUN_IDLE, interrupt_button_ui, operation_blocked_by,
     operation_end, operation_should_stop, operation_start,
@@ -28,18 +51,42 @@ from ui.operation import run_controls_update as run_controls_update_for
 
 log = logging.getLogger("app")  # fixed name, see app.py
 
+_versions = itertools.count(1)  # fresh values for version_state
+_TAGGERS = {b.id for b in BACKENDS if b.role == "tagger"}
+_SAVE_ON = gr.update(interactive=True)
+_SAVE_OFF = gr.update(interactive=False)
+_RESULT_NOOP = (gr.update(), gr.update(), gr.update(), gr.update())  # made, version, preview, Save
+
+
+def _preview(made: Optional[dict], trigger: str, texts: dict[str, Optional[str]]) -> str:
+    if made is None:
+        return ""
+    return review.preview(made["cfg"], BACKENDS, made["loaded"], trigger or "", texts)
+
+
+def _result_view(made: Optional[dict], trigger: str) -> tuple:
+    """(made_state, version_state, preview, Save button) for showing a
+    result fresh - or nothing, for None."""
+    if made is None:
+        return None, next(_versions), "", _SAVE_OFF
+    texts = {p: d["text"] for p, d in made["loaded"].pieces.items()}
+    return made, next(_versions), _preview(made, trigger, texts), _SAVE_ON
+
 
 def run_single_ui(image_path, trigger_word: str):
+    """Caption's click. Outputs: infotext, made_state, version_state,
+    preview, Save, then Caption/Interrupt's four run controls."""
+    no_controls = (gr.update(), gr.update(), gr.update(), gr.update())
     blocked = operation_blocked_by()
     if blocked:
-        yield gr.update(), blocked, RUN_BUSY, gr.update(), gr.update(), gr.update()
+        yield blocked, *_RESULT_NOOP, RUN_BUSY, gr.update(), gr.update(), gr.update()
         return
     if not image_path:
-        yield "", "Please choose an image first.", gr.update(), gr.update(), gr.update(), gr.update()
+        yield "Please choose an image first.", *_RESULT_NOOP, *no_controls
         return
     plan = pipeline.running_plan()
     if plan is None:
-        yield "", "Start the pipeline first (Settings -> Pipeline).", gr.update(), gr.update(), gr.update(), gr.update()
+        yield "Start the pipeline first (Settings -> Pipeline).", *_RESULT_NOOP, *no_controls
         return
 
     operation_start("single", "Single-image captioning")
@@ -47,7 +94,7 @@ def run_single_ui(image_path, trigger_word: str):
         log.info("Single-image caption requested: %s", image_path)
         running_state = (RUN_IDLE, COL_HIDDEN, COL_SHOWN, INTERRUPT_RESET)
         idle_state = (RUN_IDLE, COL_SHOWN, COL_HIDDEN, INTERRUPT_RESET)
-        yield "", "Processing...", *running_state
+        yield "Processing...", *_result_view(None, trigger_word), *running_state
 
         # caption_pieces blocks, so it runs in a worker thread; on_stage
         # reaches this generator through the queue, so the infotext can
@@ -71,14 +118,13 @@ def run_single_ui(image_path, trigger_word: str):
         thread = threading.Thread(target=worker, daemon=True)
         thread.start()
         while (stage := q.get()) is not None:
-            yield gr.update(), f"{stage}...", gr.update(), gr.update(), gr.update(), gr.update()
+            yield f"{stage}...", *_RESULT_NOOP, *no_controls
         thread.join()
 
         if "error" in result_holder:
-            yield "", f"Captioning failed: {result_holder['error']}", *idle_state
+            yield f"Captioning failed: {result_holder['error']}", *_RESULT_NOOP, *idle_state
             return
         result = result_holder["result"]
-        caption = pipeline.render_doc(plan.cfg, plan.registry, result.pieces, (trigger_word or "").strip())
         elapsed = f"{time.monotonic() - start:.1f}s"
         # Interrupt clicked: a second click stops the pipeline, which shows
         # up as a broken connection - still just "interrupted" to the user.
@@ -89,7 +135,14 @@ def run_single_ui(image_path, trigger_word: str):
         else:
             notes = "; ".join(f"{piece}: {out.note}" for piece, out in result.outputs.items() if out.note)
             status = f"Finished in {elapsed}" + (f" ({notes})" if notes else "") + "."
-        yield caption, status, *idle_state
+        # Whatever was made is shown (and can be saved), even after an
+        # interrupt or a failed step.
+        made = None
+        if result.new:
+            order = pipeline.piece_order(plan.cfg, plan.registry, result.new)
+            pieces = {p: pipeline.piece_data(plan, result, p) for p in order}
+            made = {"cfg": plan.cfg, "loaded": Loaded("json", (trigger_word or "").strip(), pieces)}
+        yield status, *_result_view(made, trigger_word), *idle_state
     finally:
         operation_end()
 
@@ -98,70 +151,46 @@ def interrupt_single_ui():
     return interrupt_button_ui("single")
 
 
-PROJECT_ROOT = config_mod.ROOT_DIR  # one level above webui/
-
-
-def _is_gradio_temp_upload(path: Path) -> bool:
-    """True if `path` is a copy Gradio made in its own temp cache rather
-    than the real file - which is always true for a browser drag-and-drop
-    or click-to-upload, since browsers never expose a local file's real
-    absolute path to the page. gr.Image gives us that temp copy's path,
-    not the original's, so we can't just save next to it in that case.
-    """
-    import tempfile
-
-    gradio_temp = Path(os.environ.get("GRADIO_TEMP_DIR") or (Path(tempfile.gettempdir()) / "gradio"))
-    try:
-        path.resolve().relative_to(gradio_temp.resolve())
-        return True
-    except ValueError:
-        return False
-
-
-def clear_single_result_ui() -> tuple[str, str]:
+def clear_single_result_ui(trigger_word: str) -> tuple:
     """Wired to the image box's .upload() and .clear() - a new image or an
-    emptied slot, so a stale caption/status from a previous image never
-    lingers next to it. Not .change(): that also fired when switching back
-    to the tab, wiping the caption of the still-loaded image. (A drop onto
-    a loaded image is a clear + upload - see static/image_drag_replace.js.)
-    """
-    return "", ""
+    emptied slot, so a stale result never lingers next to it. Not
+    .change(): that also fired when switching back to the tab, wiping the
+    result of the still-loaded image. (A drop onto a loaded image is a
+    clear + upload - see static/image_drag_replace.js.)"""
+    return "", *_result_view(None, trigger_word)
 
 
-def save_single_ui(image_path, caption_text: str) -> str:
-    if not image_path:
-        return "No image loaded."
-    if not caption_text.strip():
-        return "Nothing to save."
+def _handlers(made: Optional[dict], keys: list[str]):
+    """Made per render: they close over the shown result and the rendered
+    box keys, and take the boxes' values as their last arguments."""
 
-    src = Path(image_path)
-    if not _is_gradio_temp_upload(src):
-        txt_path = src.with_suffix(".txt")
-        txt_path.write_text(caption_text, encoding="utf-8")
-        log.info("Saved caption to %s", txt_path)
-        return f"Saved to {txt_path}"
+    def texts_of(values) -> dict[str, Optional[str]]:
+        return dict(zip(keys, values))
 
-    log.debug("save_single_ui(): %s is a Gradio temp upload - showing save dialog", src)
-    import tkinter as tk
-    from tkinter import filedialog
+    def preview(trigger, *values):
+        return _preview(made, trigger, texts_of(values))
 
-    root = tk.Tk()
-    root.withdraw()
-    root.attributes("-topmost", True)
-    save_path = filedialog.asksaveasfilename(
-        initialdir=str(PROJECT_ROOT),
-        initialfile=src.with_suffix(".txt").name,
-        defaultextension=".txt",
-        filetypes=[("Text files", "*.txt"), ("All files", "*.*")],
-    )
-    root.destroy()
+    def save(image_path, trigger, *values):
+        """Outputs: infotext, made_state, version_state, preview, Save."""
+        if made is None or not image_path:
+            return "Nothing to save.", *_RESULT_NOOP
+        txt_path = ask_caption_path(Path(image_path).name)
+        if txt_path is None:
+            log.info("Single: save cancelled")
+            return "Save cancelled.", *_RESULT_NOOP
+        try:
+            result = review.save_new(txt_path, made["cfg"], BACKENDS, made["loaded"], trigger or "", texts_of(values))
+        except OSError as exc:
+            log.warning("Single: could not save %s: %s", txt_path, exc)
+            return f"Not saved: {exc}", *_RESULT_NOOP
+        if not result.ok:
+            return result.message, *_RESULT_NOOP
+        # The saved pieces become the new baseline: tags in their stored
+        # form, "(edited ...)" in the labels of hand-edited ones.
+        saved = {"cfg": made["cfg"], "loaded": Loaded("json", result.doc.trigger, result.doc.pieces)}
+        return result.message, *_result_view(saved, trigger)
 
-    if not save_path:
-        log.info("Save caption cancelled by user")
-        return "Save cancelled."
-    Path(save_path).write_text(caption_text, encoding="utf-8")
-    log.info("Saved caption to %s", save_path)
-    return f"Saved to {save_path}"
+    return SimpleNamespace(preview=preview, save=save)
 
 
 def build(ctx: BuildContext):
@@ -172,7 +201,11 @@ def build(ctx: BuildContext):
     # by the frame's startup check (app.py's _startup_ui); Batch does the
     # same.
     with gr.Tab("Single image", id="single", interactive=False) as single_tab:
-        with gr.Row(equal_height=True):
+        made_state = gr.State(None)
+        version_state = gr.State(0)
+        late = SimpleNamespace()  # built below the render, used only when it runs
+
+        with gr.Row():
             with gr.Column():
                 # elem_id: static/image_drag_replace.js lets a new image
                 # be dropped onto an already loaded one.
@@ -181,13 +214,30 @@ def build(ctx: BuildContext):
                     elem_id="single_image",
                 )
             with gr.Column():
-                single_trigger = gr.Textbox(
-                    label="Trigger word",
-                    value=cfg.trigger_word,
-                )
-                single_caption = gr.Textbox(
-                    label="Caption", lines=20, interactive=True
-                )
+                single_trigger = gr.Textbox(label="Trigger word", value=cfg.trigger_word)
+
+                # concurrency_limit=1: two renders at once leave both
+                # renders' listeners alive - doubled events.
+                @gr.render(inputs=[made_state], triggers=[version_state.change], concurrency_limit=1)
+                def _boxes(made: Optional[dict]):
+                    keys: list[str] = []
+                    boxes: list[gr.Textbox] = []
+                    if made is not None:
+                        for piece, data in made["loaded"].pieces.items():
+                            boxes.append(gr.Textbox(
+                                value=data["text"], label=review.piece_label(piece, data),
+                                lines=2, max_lines=20, interactive=True,
+                                elem_id="single_tags_box" if piece in _TAGGERS else None,
+                            ))
+                            keys.append(piece)
+                    h = _handlers(made, keys)
+                    for box in (single_trigger, *boxes):
+                        # Not .change - a re-render fires that too (see tab_review).
+                        box.input(h.preview, [single_trigger, *boxes], [late.preview], trigger_mode="always_last")
+                        box.blur(h.preview, [single_trigger, *boxes], [late.preview])
+                    late.save_btn.click(h.save, [single_image, single_trigger, *boxes], late.result_outputs)
+
+                single_preview = gr.Textbox(label="wolf.txt (preview)", interactive=False, lines=2)
         # Confirmed live: a Row of exactly two plain gr.Column()s (no
         # CSS at all) aligns correctly with Row A above. So instead of
         # stacking Caption/Interrupt inside one shared Column (which
@@ -208,32 +258,21 @@ def build(ctx: BuildContext):
             with gr.Column(visible=False) as single_interrupt_col:
                 single_interrupt_btn = gr.Button("Interrupt", variant="stop")
             with gr.Column():
-                single_save_btn = gr.Button("Save caption", interactive=False)
+                single_save_btn = gr.Button("Save", interactive=False)
         single_infotext = gr.Textbox(show_label=False, container=False, interactive=False)
 
-        single_run_btn.click(
-            run_single_ui,
-            [single_image, single_trigger],
-            [
-                single_caption, single_infotext,
-                single_run_btn, single_run_col, single_interrupt_col, single_interrupt_btn,
-            ],
-        )
-        single_interrupt_btn.click(interrupt_single_ui, [], [single_interrupt_btn])
-        single_save_btn.click(
-            save_single_ui, [single_image, single_caption], [single_infotext]
-        )
-        single_caption.change(
-            lambda text: gr.update(interactive=bool(text.strip())),
-            [single_caption], [single_save_btn],
-        )
-        single_image.upload(clear_single_result_ui, [], [single_caption, single_infotext])
-        single_image.clear(clear_single_result_ui, [], [single_caption, single_infotext])
+        result_outputs = [single_infotext, made_state, version_state, single_preview, single_save_btn]
+        late.preview = single_preview
+        late.save_btn = single_save_btn
+        late.result_outputs = result_outputs
+        run_controls = [single_run_btn, single_run_col, single_interrupt_col, single_interrupt_btn]
 
-    return SimpleNamespace(
-        tab=single_tab,
-        run_controls=[single_run_btn, single_run_col, single_interrupt_col, single_interrupt_btn],
-    )
+        single_run_btn.click(run_single_ui, [single_image, single_trigger], [*result_outputs, *run_controls])
+        single_interrupt_btn.click(interrupt_single_ui, [], [single_interrupt_btn])
+        single_image.upload(clear_single_result_ui, [single_trigger], result_outputs)
+        single_image.clear(clear_single_result_ui, [single_trigger], result_outputs)
+
+    return SimpleNamespace(tab=single_tab, run_controls=run_controls)
 
 
 def run_controls_update(op, ready: bool) -> tuple:

@@ -16,6 +16,7 @@ Layers, bottom up:
     is never stopped (Backend.unload already guarantees that).
   - caption_pieces(): one image -> pieces, no file I/O (Single works on
     uploads). Pieces passed in as existing are reused, not regenerated.
+    piece_data() turns a new piece into its caption json entry.
   - render()/render_doc(): pieces -> caption text, no models. render() is
     also the Pipeline tab's preview; render_doc() renders every piece
     given (a whole caption json) in the one fixed order (piece_order,
@@ -496,6 +497,18 @@ def caption_path(image_path: Path) -> Path:
     return image_path.with_suffix(".txt")
 
 
+def piece_data(plan: Plan, result: ImageResult, piece: str) -> dict:
+    """A piece made this time (in result.new) as its caption json entry:
+    text, made, model, plus the backend's CaptionOutput.meta (core.xtag).
+    process_file and Single's Save both store pieces this way."""
+    backend_id = next(s.backend.id for s in plan.steps if s.piece == piece)
+    data = {"text": result.pieces[piece], "made": result.made[piece], "model": plan.models.get(backend_id, "")}
+    out = result.outputs.get(piece)
+    if out is not None:
+        data.update({k: v for k, v in out.meta.items() if k not in data})
+    return data
+
+
 @dataclass
 class FileResult:
     status: str  # "done", "skipped", "failed", "interrupted"
@@ -558,13 +571,8 @@ def process_file(
         doc.trigger = (cfg.trigger_word if trigger_word is None else trigger_word).strip()
 
     result = caption_pieces(plan, image_path, reuse, should_stop, on_stage)
-    backend_of = {s.piece: s.backend.id for s in plan.steps}
     for piece in result.new:
-        data = {"text": result.pieces[piece], "made": result.made[piece], "model": plan.models.get(backend_of[piece], "")}
-        out = result.outputs.get(piece)
-        if out is not None:
-            data.update({k: v for k, v in out.meta.items() if k not in data})
-        doc.pieces[piece] = data  # a redone piece keeps its place in the json
+        doc.pieces[piece] = piece_data(plan, result, piece)  # a redone piece keeps its place in the json
     if mode == "redo":  # a plan piece that failed this time is gone, not left stale
         for piece in plan.piece_ids:
             if piece not in result.new:

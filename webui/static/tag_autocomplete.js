@@ -1,4 +1,5 @@
-// Tag-autocomplete popup for Review's Tags field only (#review_tags_box).
+// Tag-autocomplete popup for the tagger's box on Review (#review_tags_box)
+// and Single image (#single_tags_box).
 // Ported (deliberately scoped down) from a1111-sd-webui-tagcomplete's core
 // mechanism: a hand-rolled floating popup over a plain textarea, filtering
 // a tag list held in a plain JS array/object - not a framework-reactive
@@ -20,7 +21,8 @@
     "use strict";
 
     const MAX_RESULTS = 20;
-    const BOX_SELECTOR = "#review_tags_box textarea, #review_tags_box input[type='text']";
+    const BOX_SELECTOR = ["#review_tags_box", "#single_tags_box"]
+        .map((id) => `${id} textarea, ${id} input[type='text']`).join(", ");
 
     function injectStyle() {
         if (document.getElementById("xt-tac-style")) return;

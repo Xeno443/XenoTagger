@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from typing import Optional
 
 from core import config as config_mod
 
@@ -24,6 +25,29 @@ def browse_directory_ui(current_value: str) -> str:
     if selected:
         log.debug("browse_directory_ui(): user picked %s", selected)
     return selected or current_value
+
+
+def ask_caption_path(image_name: str) -> Optional[Path]:
+    """Single image's Save: where to write <stem>.txt (the caption json
+    goes next to it). None = cancelled. Starts in the project folder - an
+    upload is a temp copy, so there's no "folder of the image" to offer."""
+    import tkinter as tk
+    from tkinter import filedialog
+
+    root = tk.Tk()
+    root.withdraw()
+    root.attributes("-topmost", True)
+    selected = filedialog.asksaveasfilename(
+        initialdir=str(config_mod.ROOT_DIR),
+        initialfile=f"{Path(image_name).stem}.txt",
+        defaultextension=".txt",
+        filetypes=[("Text files", "*.txt")],
+    )
+    root.destroy()
+    if not selected:
+        return None
+    log.debug("ask_caption_path(): user picked %s", selected)
+    return Path(selected).with_suffix(".txt")
 
 
 def browse_tag_vocab_file_ui(current_value: str) -> str:

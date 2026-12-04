@@ -266,14 +266,6 @@ def _save_on_move_ui(value: bool) -> None:
     log.info("Review: save when moving %s", "on" if value else "off")
 
 
-def _box_label(piece: str, data: dict) -> str:
-    parts = [piece] + [data[k] for k in ("model", "made") if data.get(k)]
-    label = " · ".join(parts)
-    if data.get("edited"):
-        label += f" (edited {data['edited']})"
-    return label
-
-
 def scan_request_value() -> int:
     """A fresh value for build()'s scan_request (Batch's "Send to Review")."""
     return next(_versions)
@@ -514,7 +506,7 @@ def build(ctx: BuildContext):
             deleted = set(shown["deleted"])
             if loaded is not None and loaded.kind == "json":
                 rows = [(TRIGGER, "trigger", "Trigger word")]
-                rows += [(p, p, _box_label(p, d)) for p, d in loaded.pieces.items()]
+                rows += [(p, p, review.piece_label(p, d)) for p, d in loaded.pieces.items()]
                 for key, name, label in rows:
                     gone = key in deleted
                     with gr.Row():
