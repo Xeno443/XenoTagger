@@ -16,21 +16,16 @@ Layers, bottom up:
     is never stopped (Backend.unload already guarantees that).
   - caption_pieces(): one image -> pieces, no file I/O (Single works on
     uploads). Pieces passed in as existing are reused, not regenerated.
-  - render(): pieces -> caption text, no models. Also the Pipeline tab's
-    preview, re-rendering, and Review.
-  - process_file(): the file layer for Batch/CLI - read existing piece
-    files, caption what's missing, write pieces, render <stem>.txt.
+  - render()/render_doc(): pieces -> caption text, no models. render() is
+    also the Pipeline tab's preview; render_doc() renders every piece
+    given (a whole caption json) in the one fixed order.
+  - process_file(): the file layer for Batch/CLI - read the image's
+    caption json, caption what the mode asks for, write the json, render
+    <stem>.txt from every piece in it.
 
-Files for wolf.png (each piece its own file, so it opens in any editor and
-trainers - which only read <stem>.txt - ignore it):
-    wolf.hydra.txt           the tagger's tags, ", "-separated, spaces form
-    wolf.llama-short.txt     one per captioner piece (backend-variant)
-    wolf.furrence2.txt       (a captioner without variants: just its id)
-    wolf.trigger.txt         the trigger word used (empty = none, on purpose)
-    wolf.txt                 rendered from the above - never edited directly
-    wolf.txt.issue           why the last run couldn't finish this image
-Pieces are raw: no trigger word, tags in plain spaces form. Only render()
-applies the Output settings, so changing them never needs a model call.
+Files for wolf.png: wolf.xtag.json holds the trigger word, the pieces and
+the last run's issue (format in core.xtag); wolf.txt is rendered from it
+- the only file a trainer reads.
 """
 
 from __future__ import annotations
@@ -42,6 +37,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Iterator, Optional
 
+from . import xtag
 from .backend import Backend, BackendError, CaptionOutput, ImageInput, Interrupted, Tag
 from .config import AppConfig
 from .lifecycle import load_order, load_with_coexistence
@@ -50,9 +46,10 @@ log = logging.getLogger(__name__)
 
 TAGS_MODES = ("own", "append", "none")
 TAG_STYLES = ("spaces", "underscores")
-TRIGGER_PIECE = "trigger"
-ISSUE_SUFFIX = ".issue"  # same convention as core.batch: <stem>.txt.issue
-# Variant names end up in file names (wolf.llama-<name>.txt).
+# process_file's modes for an image that already has pieces: make only
+# what's missing / redo the plan's pieces, keep the others / start over.
+MODES = ("missing", "redo", "replace")
+# Variant names end up in piece ids (llama-<name>) - kept file-name safe.
 _VARIANT_NAME_RE = re.compile(r"[A-Za-z0-9_-]{1,40}")
 
 
@@ -61,7 +58,7 @@ _VARIANT_NAME_RE = re.compile(r"[A-Za-z0-9_-]{1,40}")
 @dataclass(frozen=True)
 class Step:
     backend: Backend
-    piece: str  # piece id: file <stem>.<piece>.txt
+    piece: str  # piece id, its key in the caption json
     label: str  # for progress/errors, e.g. "llama-server short"
     variant: str = ""  # the variant's setting, passed to caption()
     uses_tags: bool = False
@@ -74,12 +71,18 @@ class Plan:
     captioners: list[Step]
     backends: list[Backend]  # distinct, in load order
     problems: list[str] = field(default_factory=list)
+    registry: list[Backend] = field(default_factory=list)  # every backend, registry order (render_doc)
+    models: dict[str, str] = field(default_factory=dict)  # backend id -> model_name(), set at start
+
+    @property
+    def steps(self) -> list[Step]:
+        return ([self.tagger] if self.tagger else []) + self.captioners
 
     @property
     def piece_ids(self) -> list[str]:
-        """Every piece this plan writes per image, trigger included."""
-        steps = ([self.tagger] if self.tagger else []) + self.captioners
-        return [s.piece for s in steps] + [TRIGGER_PIECE]
+        """Every piece this plan makes per image (the trigger word isn't
+        a piece - process_file handles it)."""
+        return [s.piece for s in self.steps]
 
 
 def variants_for(cfg: AppConfig, backend: Backend) -> list[dict]:
@@ -128,10 +131,10 @@ def make_plan(cfg: AppConfig, backends: Iterable[Backend]) -> Plan:
             if not _VARIANT_NAME_RE.fullmatch(name):
                 problems.append(
                     f"{b.label} variant \"{name}\": names can only use letters, digits, - and _ "
-                    f"(up to 40) - they become file names."
+                    f"(up to 40) - they name the caption pieces."
                 )
                 continue
-            if name.lower() in seen:  # Windows file names ignore case
+            if name.lower() in seen:  # unique ignoring case, like file names
                 problems.append(f"{b.label}: two variants are named \"{name}\".")
                 continue
             seen.add(name.lower())
@@ -154,7 +157,7 @@ def make_plan(cfg: AppConfig, backends: Iterable[Backend]) -> Plan:
     if cfg.pipeline_tag_style not in TAG_STYLES:
         problems.append(f"Unknown tag style \"{cfg.pipeline_tag_style}\".")
 
-    return Plan(cfg, tagger, captioners, load_order(selected), problems)
+    return Plan(cfg, tagger, captioners, load_order(selected), problems, registry=backends)
 
 
 # ------------------------------------------------------------------ start/stop
@@ -273,10 +276,19 @@ def start_pipeline(cfg: AppConfig, backends: Iterable[Backend]) -> Iterator[Prog
         _set("stopped", None, "Pipeline start was aborted.")
         raise
 
+    plan.models = {b.id: _model_name(b, cfg) for b in plan.backends}
     final = "Pipeline started: " + ", ".join(b.label for b in plan.backends) + "."
     _set("started", plan, final)
     log.info(final)
     yield Progress(final, done=True)
+
+
+def _model_name(backend: Backend, cfg: AppConfig) -> str:
+    try:
+        return backend.model_name(cfg)
+    except Exception:  # noqa: BLE001 - metadata only, never fails a start
+        log.exception("model_name() of %s failed", backend.label)
+        return ""
 
 
 def stop_pipeline() -> Iterator[Progress]:
@@ -328,6 +340,7 @@ class ImageResult:
     errors: list[str] = field(default_factory=list)  # one line per failed step
     interrupted: bool = False
     outputs: dict[str, CaptionOutput] = field(default_factory=dict)  # new caption pieces' details
+    made: dict[str, str] = field(default_factory=dict)  # new pieces: when each was made (xtag.made_stamp)
 
     @property
     def complete(self) -> bool:
@@ -366,6 +379,7 @@ def caption_pieces(
                 tags = step.backend.tag(cfg, image)
                 result.pieces[step.piece] = tags_to_text([t.name for t in tags])
                 result.new.append(step.piece)
+                result.made[step.piece] = xtag.made_stamp()
             except BackendError as exc:
                 log.warning("%s failed: %s", step.label, exc)
                 result.errors.append(f"{step.label}: {exc}")
@@ -400,6 +414,7 @@ def caption_pieces(
         result.pieces[step.piece] = out.text.strip()
         result.new.append(step.piece)
         result.outputs[step.piece] = out
+        result.made[step.piece] = xtag.made_stamp()
     return result
 
 
@@ -432,37 +447,39 @@ def render(cfg: AppConfig, captions: list[str], tag_names: Optional[list[str]], 
     return "\n".join(lines)
 
 
-def render_pieces(plan: Plan, pieces: dict[str, str]) -> str:
-    """render() for a plan's pieces, in the plan's caption order. Pieces
-    the plan doesn't have are left out."""
-    tag_names = None
-    if plan.tagger is not None and plan.tagger.piece in pieces:
-        tag_names = text_to_tags(pieces[plan.tagger.piece])
-    captions = [pieces[s.piece] for s in plan.captioners if s.piece in pieces]
-    return render(plan.cfg, captions, tag_names, pieces.get(TRIGGER_PIECE, ""))
+def render_doc(cfg: AppConfig, backends: Iterable[Backend], pieces: dict[str, str], trigger: Optional[str]) -> str:
+    """render() for every piece given - whatever settings or models made
+    them, so the same json always renders the same wolf.txt. A tagger's
+    piece is the tag line (several taggers' tags are merged). Captions in
+    registry order; a backend's variants in its current variant-list
+    order (cfg), ones no longer in it alphabetically after those; pieces
+    of no known backend last, alphabetically."""
+    remaining = dict(pieces)
+    tag_names: Optional[list[str]] = None
+    captions: list[str] = []
+    for b in backends:
+        if b.role == "tagger":
+            if b.id in remaining:
+                names = text_to_tags(remaining.pop(b.id))
+                tag_names = names if tag_names is None else tag_names + [n for n in names if n not in tag_names]
+        elif not b.variant_label:
+            if b.id in remaining:
+                captions.append(remaining.pop(b.id))
+        else:
+            prefix = f"{b.id}-"
+            for v in variants_for(cfg, b):
+                if f"{prefix}{v['name']}" in remaining:
+                    captions.append(remaining.pop(f"{prefix}{v['name']}"))
+            for piece in sorted(p for p in remaining if p.startswith(prefix)):
+                captions.append(remaining.pop(piece))
+    captions += [remaining[p] for p in sorted(remaining)]
+    return render(cfg, captions, tag_names, trigger or "")
 
 
 # ------------------------------------------------------------------ files
 
 def caption_path(image_path: Path) -> Path:
     return image_path.with_suffix(".txt")
-
-
-def piece_path(image_path: Path, piece: str) -> Path:
-    return image_path.with_name(f"{image_path.stem}.{piece}.txt")
-
-
-def issue_path(image_path: Path) -> Path:
-    return Path(f"{caption_path(image_path)}{ISSUE_SUFFIX}")
-
-
-def read_pieces(image_path: Path, piece_ids: Iterable[str]) -> dict[str, str]:
-    pieces = {}
-    for piece in piece_ids:
-        path = piece_path(image_path, piece)
-        if path.is_file():
-            pieces[piece] = path.read_text(encoding="utf-8").strip()
-    return pieces
 
 
 @dataclass
@@ -477,52 +494,81 @@ def process_file(
     plan: Plan,
     image_path: Path,
     trigger_word: Optional[str] = None,
-    overwrite: bool = False,
+    mode: str = "missing",
     should_stop: Optional[Callable[[], bool]] = None,
     on_stage: Optional[Callable[[str], None]] = None,
 ) -> FileResult:
-    """One image on disk. Without overwrite:
-      - <stem>.txt exists and no piece file at all: skipped - captioned by
-        something else (v0.8, another tool, by hand), never overwritten.
-      - <stem>.txt exists and every piece the plan needs exists: skipped.
-      - otherwise only the missing pieces are generated (e.g. a variant
-        added since), then <stem>.txt is rendered fresh.
-    overwrite regenerates every piece. trigger_word: None = the config's
-    default, "" = none; only written for an image that has no trigger
-    file yet (or with overwrite) - an image keeps the trigger word it was
-    captioned with.
+    """One image on disk. The trigger word counts as one of the plan's
+    pieces. By mode (MODES):
+      - "missing": makes only the plan's pieces the json doesn't have yet
+        (a variant added since, an image new to the folder, a resumed
+        run), keeps everything else. Json complete and <stem>.txt there:
+        skipped.
+      - "redo": remakes every piece the plan makes, keeps the json's
+        other pieces.
+      - "replace": a fresh json with only what the plan makes.
+    Then <stem>.txt is rendered from every piece in the json (render_doc).
+    A <stem>.txt without a json was captioned outside the pipeline (by
+    hand, another tool, v0.8) and a json that can't be read is never
+    guessed at - both left alone unless "replace". trigger_word: None =
+    the config's default, "" = none.
 
-    A step failing keeps the pieces that worked, writes no <stem>.txt but
-    <stem>.txt.issue (the next run only redoes what's missing).
-    Interrupted: pieces so far are kept, nothing else written."""
+    A step failing keeps the pieces that worked and writes the json with
+    its issue, but no <stem>.txt - the next "missing" run makes only what
+    failed. Interrupted: "missing" keeps the pieces made so far; "redo"/
+    "replace" write nothing, so the image stays as it was."""
+    if mode not in MODES:
+        raise ValueError(f"unknown mode {mode!r}")
     cfg = plan.cfg
     txt_path = caption_path(image_path)
-    existing = {} if overwrite else read_pieces(image_path, plan.piece_ids)
-    if not overwrite and txt_path.exists():
-        if not existing:
+    doc: Optional[xtag.CaptionDoc] = None
+    if mode != "replace":
+        try:
+            doc = xtag.read(image_path)
+        except xtag.XtagError as exc:
+            log.warning("Skipping %s: %s", image_path.name, exc)
+            return FileResult("failed", ImageResult({}, errors=[str(exc)]))
+        if doc is None and txt_path.exists():
             return FileResult("skipped", ImageResult({}), reason="has a caption made outside the pipeline")
-        if all(p in existing for p in plan.piece_ids):
-            return FileResult("skipped", ImageResult(existing), reason="already captioned")
+    doc = doc or xtag.CaptionDoc()
 
-    new_trigger = TRIGGER_PIECE not in existing
-    if new_trigger:
-        existing[TRIGGER_PIECE] = (cfg.trigger_word if trigger_word is None else trigger_word).strip()
+    reuse = doc.texts()
+    if mode == "redo":
+        for piece in plan.piece_ids:
+            reuse.pop(piece, None)
+        doc.trigger = None
+    elif (doc.trigger is not None and all(p in doc.pieces for p in plan.piece_ids)
+          and txt_path.exists()):
+        return FileResult("skipped", ImageResult(reuse), reason="already captioned")
+    if doc.trigger is None:
+        doc.trigger = (cfg.trigger_word if trigger_word is None else trigger_word).strip()
 
-    result = caption_pieces(plan, image_path, existing, should_stop, on_stage)
-    if new_trigger:
-        result.new.insert(0, TRIGGER_PIECE)
+    result = caption_pieces(plan, image_path, reuse, should_stop, on_stage)
+    backend_of = {s.piece: s.backend.id for s in plan.steps}
     for piece in result.new:
-        piece_path(image_path, piece).write_text(result.pieces[piece], encoding="utf-8")
+        data = {"text": result.pieces[piece], "made": result.made[piece], "model": plan.models.get(backend_of[piece], "")}
+        out = result.outputs.get(piece)
+        if out is not None:
+            data.update({k: v for k, v in out.meta.items() if k not in data})
+        doc.pieces[piece] = data  # a redone piece keeps its place in the json
+    if mode == "redo":  # a plan piece that failed this time is gone, not left stale
+        for piece in plan.piece_ids:
+            if piece not in result.new:
+                doc.pieces.pop(piece, None)
 
     if result.errors:
-        issue_path(image_path).write_text("\n".join(result.errors), encoding="utf-8")
+        doc.issue = "\n".join(result.errors)
+        xtag.write(image_path, doc)
         log.warning("Not writing %s: %s", txt_path.name, "; ".join(result.errors))
         return FileResult("failed", result)
     if result.interrupted:
+        if mode == "missing" and result.new:
+            xtag.write(image_path, doc)
         return FileResult("interrupted", result)
 
-    text = render_pieces(plan, result.pieces)
+    doc.issue = ""
+    xtag.write(image_path, doc)
+    text = render_doc(cfg, plan.registry, doc.texts(), doc.trigger)
     txt_path.write_text(text, encoding="utf-8")
-    issue_path(image_path).unlink(missing_ok=True)
     log.info("Captioned %s (%s)", image_path.name, ", ".join(result.new) or "re-rendered")
     return FileResult("done", result, text=text)

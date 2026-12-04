@@ -3,13 +3,13 @@ shared verbatim by the GUI's Batch tab and the CLI - there is no separate
 CLI implementation of this loop.
 
 Stateless like the rest of the pipeline: the only "state" is what's on
-disk next to each image (its piece files, <stem>.txt, <stem>.txt.issue),
-derived fresh on every run - see core.pipeline.process_file for which
-images get skipped, filled in or captioned.
+disk next to each image (<stem>.xtag.json, <stem>.txt), derived fresh on
+every run - see core.pipeline.process_file for which images get skipped,
+filled in or captioned in each mode.
 
 Also still holds the Review tab's scan helpers (review_item_status,
-scan_review_status), which read the v0.8 sidecar names until Review
-moves onto piece files (v0.9 step 3, part 6).
+scan_review_status), which read the v0.8 sidecar names until Review is
+rebuilt on the caption json.
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ class BatchResult:
     aborted: bool = False
     # Images skipped because another image has the same name with a
     # different extension (wolf.png + wolf.jpg would share wolf.txt and
-    # every piece file).
+    # wolf.xtag.json).
     conflicts: list[Path] = field(default_factory=list)
     errors: list[tuple[Path, str]] = field(default_factory=list)
 
@@ -70,20 +70,21 @@ def run_batch(
     plan: Plan,
     directory: Path,
     trigger_word: Optional[str] = None,
-    overwrite: bool = False,
+    mode: str = "missing",
     progress_cb: Optional[ProgressCallback] = None,
     should_stop: Optional[Callable[[], bool]] = None,
     on_stage: Optional[Callable[[Path, str], None]] = None,
 ) -> BatchResult:
-    """Runs process_file over every image in `directory`. should_stop is
-    checked before each image and handed down (llama stops mid-caption);
-    a stop ends the batch, keeping everything finished so far. on_stage
-    gets (image_path, step label) before each model call."""
+    """Runs process_file over every image in `directory` (mode: one of
+    core.pipeline.MODES). should_stop is checked before each image and
+    handed down (llama stops mid-caption); a stop ends the batch, keeping
+    everything finished so far. on_stage gets (image_path, step label)
+    before each model call."""
     images = find_images(Path(directory))
     conflicts = _name_conflicts(images)
     result = BatchResult(conflicts=sorted(conflicts))
     total = len(images)
-    log.info("Starting batch: %d image(s) in %s (overwrite=%s)", total, directory, overwrite)
+    log.info("Starting batch: %d image(s) in %s (mode=%s)", total, directory, mode)
     if conflicts:
         log.warning("Skipping %d image(s) that share a name with another: %s",
                     len(conflicts), ", ".join(p.name for p in sorted(conflicts)))
@@ -101,7 +102,7 @@ def run_batch(
             continue
 
         stage_cb = (lambda s, _path=image_path: on_stage(_path, s)) if on_stage else None
-        r = process_file(plan, image_path, trigger_word, overwrite, should_stop, stage_cb)
+        r = process_file(plan, image_path, trigger_word, mode, should_stop, stage_cb)
         if r.status == "done":
             result.done += 1
             detail = "; ".join(f"{piece}: {out.note}" for piece, out in r.image.outputs.items() if out.note)

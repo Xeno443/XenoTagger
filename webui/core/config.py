@@ -174,11 +174,8 @@ class AppConfig:
     request_timeout: int = 300
 
     # Captioning output. trigger_word is edited in Settings -> Pipeline's
-    # Output box and prefills the Single/Batch trigger fields;
-    # overwrite_existing only prefills Batch's Overwrite checkbox (and is
-    # the CLI's default without --overwrite).
+    # Output box and prefills the Single/Batch trigger fields.
     trigger_word: str = ""
-    overwrite_existing: bool = False
 
     # Off by default: when disabled, no log handler is even attached (not
     # just hidden), so there's no formatting/buffering overhead anywhere in
@@ -257,6 +254,10 @@ def load() -> AppConfig:
         # rather than relying on the generic unknown-key filter below, so
         # it's clear this one's gone on purpose, not just unrecognized.
         on_disk.pop("server_host", None)
+        # overwrite_existing (Batch's old Overwrite checkbox prefill) was
+        # replaced by Batch's "Already captioned images" radio, which
+        # always starts on "Only add what's missing" - no setting.
+        on_disk.pop("overwrite_existing", None)
         # v0.9 replaced per-backend loading with the pipeline. A settings
         # file from before that has no pipeline_* keys yet: carry over what
         # its old switches meant (Hydra was in use; something loaded at

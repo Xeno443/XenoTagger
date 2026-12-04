@@ -14,3 +14,4 @@ webui/config/models_cache.json
 webui/logs/
 __pycache__/
 dragfix.md
+/.playwright-mcp/

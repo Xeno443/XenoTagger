@@ -1,6 +1,8 @@
 """Single image tab - one uploaded image through the started pipeline
 (core.pipeline.caption_pieces), shown as the rendered caption. Nothing is
-written next to the image; Save caption writes the rendered text."""
+written next to the image; Save caption writes only the (possibly
+edited) text as <stem>.txt, no caption json - until Single is rebuilt on
+per-piece boxes (CLAUDE.md, v0.9 step 3)."""
 
 from __future__ import annotations
 
@@ -56,7 +58,7 @@ def run_single_ui(image_path, trigger_word: str):
         def worker():
             try:
                 result_holder["result"] = pipeline.caption_pieces(
-                    plan, image_path, {pipeline.TRIGGER_PIECE: (trigger_word or "").strip()},
+                    plan, image_path,
                     should_stop=lambda: operation_should_stop("single") or bool(pipeline_status.snapshot().not_ready),
                     on_stage=q.put,
                 )
@@ -76,7 +78,7 @@ def run_single_ui(image_path, trigger_word: str):
             yield "", f"Captioning failed: {result_holder['error']}", *idle_state
             return
         result = result_holder["result"]
-        caption = pipeline.render_pieces(plan, result.pieces)
+        caption = pipeline.render_doc(plan.cfg, plan.registry, result.pieces, (trigger_word or "").strip())
         elapsed = f"{time.monotonic() - start:.1f}s"
         # Interrupt clicked: a second click stops the pipeline, which shows
         # up as a broken connection - still just "interrupted" to the user.

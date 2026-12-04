@@ -22,7 +22,7 @@ from core.downloads import DownloadItem
 
 from . import catalog, session
 from .models import resolve_selection
-from .server import LLAMA_SERVER_EXE, is_healthy
+from .server import LLAMA_SERVER_EXE, get_loaded_model_name, is_healthy
 
 
 class LlamaBackend(Backend):
@@ -101,7 +101,19 @@ class LlamaBackend(Backend):
             note += f", {result.tokens_per_second:.1f} tok/s"
         if result.resize_note:
             note += f", resized {result.resize_note}"
-        return CaptionOutput(text=result.content, truncated=result.truncated, seconds=result.elapsed_s, note=note)
+        return CaptionOutput(
+            text=result.content, truncated=result.truncated, seconds=result.elapsed_s, note=note,
+            meta={"prompt": variant or cfg.prompt_template},  # as written, {tags} unfilled
+        )
+
+    def model_name(self, cfg: AppConfig) -> str:
+        """Managed: the selected GGUF's file name without .gguf. External:
+        what that server reports it has loaded."""
+        if cfg.server_mode == "external":
+            name = get_loaded_model_name(session.display_base_url(cfg)) or ""
+            return name[:-5] if name.lower().endswith(".gguf") else name
+        model_path, _, _ = resolve_selection(cfg)
+        return model_path.stem if model_path else ""
 
     def shutdown(self, cfg: AppConfig) -> None:
         session.stop_managed()

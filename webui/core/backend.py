@@ -58,6 +58,9 @@ class CaptionOutput:
     truncated: bool = False  # hit a length limit, text is cut off
     seconds: float = 0.0
     note: str = ""  # one line of details for logs/infotext, e.g. token counts
+    # Extra fields kept with the piece in the caption json (core.xtag), e.g.
+    # llama's {"prompt": ...}. Plain JSON values only.
+    meta: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -142,6 +145,12 @@ class Backend:
         """Why this backend can't be loaded at all right now (dependencies
         or model missing), or None. Cheap and local - no network calls."""
         return None
+
+    def model_name(self, cfg: AppConfig) -> str:
+        """The model this backend captions with, for the caption json's
+        "model" field - "" if unknown. Asked once per pipeline start, after
+        loading (an external llama-server is only asked then)."""
+        return ""
 
     def default_variant_value(self, cfg: AppConfig) -> str:
         """The setting of the variant a captioner with variant_label gets

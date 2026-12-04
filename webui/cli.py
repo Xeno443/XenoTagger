@@ -7,12 +7,17 @@ Settings come from the same webui/config/settings.json the GUI reads and
 writes (core/config.py), including the pipeline (what runs, variants,
 Output). Each run starts the pipeline, captions the folder, and stops it
 again - the CLI's own "lazy start", since there's nothing to click
-headless. Most flags below (--overwrite, --model, --mmproj) are optional
-per-run overrides layered on top of whatever's saved, not a separate
+headless. Most flags below (--model, --mmproj) are optional per-run
+overrides layered on top of whatever's saved, not a separate
 configuration.
 
+--existing is Batch's "Already captioned images" choice: missing (the
+default) makes only the pieces an image's caption json doesn't have yet,
+redo remakes the pipeline's pieces and keeps the others, replace starts
+every image over (core.pipeline.process_file).
+
 Example:
-    system\\python\\python.exe webui\\cli.py --dir D:\\dataset\\images --overwrite
+    system\\python\\python.exe webui\\cli.py --dir D:\\dataset\\images --existing redo
 """
 
 from __future__ import annotations
@@ -57,7 +62,12 @@ def parse_args(argv=None) -> argparse.Namespace:
              "furrence2/lib) and download its model (3.3GB, converted to fp16), then exit.",
     )
     parser.add_argument("--dir", required=False, help="Directory of images to caption")
-    parser.add_argument("--overwrite", action="store_true", default=None)
+    parser.add_argument(
+        "--existing", choices=list(pipeline.MODES), default="missing",
+        help="Already captioned images: missing = only add what's missing (default), "
+             "redo = redo the pipeline's pieces and keep the others, "
+             "replace = delete all pieces and start over.",
+    )
     parser.add_argument("--trigger-word", default=None)
     parser.add_argument("--model", default=None, help="Model variant name, e.g. 'my-model/Q4_K_M'")
     parser.add_argument("--mmproj", default=None, help="mmproj variant name; default auto-picks the largest in the model's folder")
@@ -231,8 +241,6 @@ def main(argv=None) -> int:
         return 2
 
     cfg = config_mod.load()
-    if args.overwrite is not None:
-        cfg.overwrite_existing = args.overwrite
 
     if args.model is not None:
         cfg.model_name = args.model
@@ -279,7 +287,7 @@ def main(argv=None) -> int:
     try:
         result = run_batch(
             pipeline.running_plan(), directory,
-            trigger_word=args.trigger_word, overwrite=cfg.overwrite_existing,
+            trigger_word=args.trigger_word, mode=args.existing,
             progress_cb=on_progress, should_stop=crashed,
         )
     finally:

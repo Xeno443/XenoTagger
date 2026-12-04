@@ -28,6 +28,7 @@ from core.downloads import DownloadItem
 from . import install, worker_client
 
 _MODEL_KEY = "furrence2-large"
+_MODEL_NAME = "lodestone-horizon/furrence2-large"
 
 
 class Furrence2Backend(Backend):
@@ -92,13 +93,17 @@ class Furrence2Backend(Backend):
         return CaptionOutput(
             text=result.caption, seconds=result.seconds,
             note=f"{result.tags_used} tags, length {result.length}, {result.prompt_tokens} prompt tokens",
+            meta={"length": result.length},
         )
+
+    def model_name(self, cfg: AppConfig) -> str:
+        return _MODEL_NAME
 
     def list_models(self, cfg: AppConfig) -> list[ModelRow]:
         missing = len(install.download_items())
         downloaded = missing == 0
         return [ModelRow(
-            key=_MODEL_KEY, name="lodestone-horizon/furrence2-large", source="Curated",
+            key=_MODEL_KEY, name=_MODEL_NAME, source="Curated",
             local=f"{2 - missing}/2", active=downloaded,
             note="" if downloaded else "not downloaded yet",
         )]

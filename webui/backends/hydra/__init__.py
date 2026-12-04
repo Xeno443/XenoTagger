@@ -20,6 +20,7 @@ from . import classifier, install
 
 # Models tab row key - Hydra has exactly one model.
 _MODEL_KEY = "hydra-3.5"
+_MODEL_NAME = "RedRocket-Hydra 3.5"
 
 
 class HydraBackend(Backend):
@@ -63,6 +64,9 @@ class HydraBackend(Backend):
         categories = classifier.label_categories()
         return [Tag(name, categories.get(name, "general"), float(conf)) for name, conf in result.tags.items()]
 
+    def model_name(self, cfg: AppConfig) -> str:
+        return _MODEL_NAME
+
     def tags_from_names(self, cfg: AppConfig, names: list[str]) -> list[Tag]:
         # Hand-added names Hydra doesn't know count as general.
         categories = classifier.label_categories()
@@ -77,7 +81,7 @@ class HydraBackend(Backend):
     def list_models(self, cfg: AppConfig) -> list[ModelRow]:
         downloaded = install.model_downloaded()
         return [ModelRow(
-            key=_MODEL_KEY, name="RedRocket-Hydra 3.5", source="Curated",
+            key=_MODEL_KEY, name=_MODEL_NAME, source="Curated",
             local="1/1" if downloaded else "0/1", active=downloaded,
             note="" if downloaded else "not downloaded yet",
         )]

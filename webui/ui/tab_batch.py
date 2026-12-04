@@ -40,13 +40,21 @@ def _format_duration(seconds: float) -> str:
     return f"{hours}h {minutes}m"
 
 
-def run_batch_ui(directory_str, overwrite, trigger_word):
+# Batch's "Already captioned images" radio: (label, core.pipeline mode).
+EXISTING_CHOICES = [
+    ("Only add what's missing", "missing"),
+    ("Redo this pipeline's pieces, keep the others", "redo"),
+    ("Delete all pieces and start over", "replace"),
+]
+
+
+def run_batch_ui(directory_str, mode, trigger_word):
     blocked = operation_blocked_by()
     if blocked:
         yield blocked, "", None, "", RUN_BUSY, gr.update(), gr.update(), gr.update()
         return
 
-    log.info("Batch requested: %s (overwrite=%s)", directory_str, overwrite)
+    log.info("Batch requested: %s (mode=%s)", directory_str, mode)
     directory = Path(directory_str) if directory_str else None
     if not directory or not directory.is_dir():
         log.warning("Batch: not a directory: %s", directory_str)
@@ -86,7 +94,7 @@ def run_batch_ui(directory_str, overwrite, trigger_word):
         def worker():
             try:
                 result_holder["result"] = run_batch(
-                    plan, directory, trigger_word=(trigger_word or "").strip(), overwrite=overwrite,
+                    plan, directory, trigger_word=(trigger_word or "").strip(), mode=mode,
                     progress_cb=progress_cb, should_stop=should_stop, on_stage=on_stage_cb,
                 )
             except Exception as exc:  # noqa: BLE001 - surface to UI, don't crash app
@@ -143,7 +151,7 @@ def run_batch_ui(directory_str, overwrite, trigger_word):
                 if status == "done":
                     last_caption = text or ""
                 elif status == "failed":
-                    last_caption = f"(not captioned - {detail}; see .txt.issue)"
+                    last_caption = f"(not captioned - {detail})"
                 else:
                     last_caption = "(interrupted)"
             yield infotext_text(), last_file, last_image, last_caption, *(gr.update(),) * 4
@@ -182,14 +190,14 @@ def build(ctx: BuildContext):
             batch_dir = gr.Textbox(label="Directory of images", scale=4)
             batch_browse_btn = gr.Button("Browse...", scale=1)
 
-        with gr.Row():
-            batch_trigger = gr.Textbox(
-                label="Trigger word",
-                value=cfg.trigger_word,
-            )
-            batch_overwrite = gr.Checkbox(
-                label="Overwrite existing captions", value=cfg.overwrite_existing
-            )
+        batch_trigger = gr.Textbox(
+            label="Trigger word",
+            value=cfg.trigger_word,
+        )
+        # Own row: next to the trigger field its three labels wrapped 2 + 1.
+        batch_mode = gr.Radio(
+            EXISTING_CHOICES, value="missing", label="Already captioned images",
+        )
 
         with gr.Row():
             batch_last_image = gr.Image(
@@ -225,7 +233,7 @@ def build(ctx: BuildContext):
         batch_browse_btn.click(browse_directory_ui, [batch_dir], [batch_dir])
         batch_run_btn.click(
             run_batch_ui,
-            [batch_dir, batch_overwrite, batch_trigger],
+            [batch_dir, batch_mode, batch_trigger],
             [
                 batch_infotext, batch_last_file, batch_last_image, batch_last_caption,
                 batch_run_btn, batch_run_col, batch_interrupt_col, batch_interrupt_btn,
