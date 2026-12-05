@@ -203,12 +203,25 @@ def _scan_all_locked() -> tuple[list[ModelVariant], list[MmprojVariant]]:
             del cache[key]
     _save_cache(cache)
 
-    log.debug(
-        "Scanned %s: %d model(s), %d mmproj(s) (%d invalid)",
+    _log_changed(
+        "scan", logging.DEBUG, "Scanned %s: %d model(s), %d mmproj(s) (%d invalid)",
         MODELS_DIR, len(models), len(mmprojs),
         sum(1 for m in models if not m.valid) + sum(1 for m in mmprojs if not m.valid),
     )
     return models, mmprojs
+
+
+# Scans and resolve_selection() run every few seconds (the pipeline
+# status refresh asks setup_problem()) - their outcome is logged only when
+# it differs from the last one on the same channel.
+_last_logged: dict[str, str] = {}
+
+
+def _log_changed(channel: str, level: int, msg: str, *args) -> None:
+    text = msg % args
+    if _last_logged.get(channel) != text:
+        _last_logged[channel] = text
+        log.log(level, "%s", text)
 
 
 def scan_all() -> tuple[list[ModelVariant], list[MmprojVariant]]:
@@ -350,35 +363,39 @@ def resolve_selection(cfg: AppConfig) -> tuple[Optional[Path], Optional[Path], O
     An empty cfg.mmproj_name means "auto-pick the largest mmproj in the
     model's own folder" (largest = usually the highest-precision projector).
     """
+    def outcome(level: int, msg: str, *args) -> None:
+        _log_changed("selection", level, "resolve_selection: " + msg, *args)
+
     if not cfg.model_name:
-        log.debug("resolve_selection: no model configured")
+        outcome(logging.DEBUG, "no model configured")
         return None, None, "No model selected."
 
     model = next((m for m in scan_model_variants() if m.name == cfg.model_name), None)
     if model is None:
-        log.warning("resolve_selection: configured model '%s' not found by scan", cfg.model_name)
+        outcome(logging.WARNING, "configured model '%s' not found by scan", cfg.model_name)
         return None, None, f"Selected model '{cfg.model_name}' no longer exists."
     if not model.valid:
-        log.warning("resolve_selection: model '%s' is invalid: %s", cfg.model_name, model.error)
+        outcome(logging.WARNING, "model '%s' is invalid: %s", cfg.model_name, model.error)
         return None, None, f"Selected model '{cfg.model_name}' is invalid: {model.error}"
 
     candidates = mmprojs_for_folder(model.folder)
     if not candidates:
-        log.warning("resolve_selection: no mmproj found in %s", model.folder)
+        outcome(logging.WARNING, "no mmproj found in %s", model.folder)
         return None, None, f"No mmproj GGUF found in {model.folder}."
 
+    auto = ""
     if cfg.mmproj_name:
         mmproj = next((m for m in candidates if m.name == cfg.mmproj_name), None)
         if mmproj is None:
-            log.warning("resolve_selection: configured mmproj '%s' not found by scan", cfg.mmproj_name)
+            outcome(logging.WARNING, "configured mmproj '%s' not found by scan", cfg.mmproj_name)
             return None, None, f"Selected mmproj '{cfg.mmproj_name}' no longer exists."
     else:
         mmproj = max(candidates, key=lambda m: m.mmproj_path.stat().st_size)
-        log.debug("resolve_selection: auto-picked largest mmproj '%s'", mmproj.name)
+        auto = " (auto-picked, the largest)"
 
     if not mmproj.valid:
-        log.warning("resolve_selection: mmproj '%s' is invalid: %s", mmproj.name, mmproj.error)
+        outcome(logging.WARNING, "mmproj '%s' is invalid: %s", mmproj.name, mmproj.error)
         return None, None, f"Selected mmproj '{mmproj.name}' is invalid: {mmproj.error}"
 
-    log.debug("resolve_selection: model=%s mmproj=%s", model.model_path, mmproj.mmproj_path)
+    outcome(logging.DEBUG, "model=%s mmproj=%s%s", model.model_path, mmproj.mmproj_path, auto)
     return model.model_path, mmproj.mmproj_path, None
