@@ -15,9 +15,10 @@ This is the first Settings sub-tab.
 
 Take an image called `wolf.png` as the example (this page keeps using
 it; your images' files are named after them the same way). For
-`wolf.png`, the tagger runs first. Every captioner then writes one
-caption, and llama-server writes one per checked variant. Each result is
-a **piece**. The pieces are stored in `wolf.xtag.json`, and `wolf.txt` is
+`wolf.png`, the tagger (Hydra) runs first. Then the captioners write
+their captions: llama-server one per checked variant (each variant is a
+named prompt, e.g. `long` and `short`), Furrence2 always just one. Each
+result - the tags and every caption - is a **piece**. The pieces are stored in `wolf.xtag.json`, and `wolf.txt` is
 put together from them:
 
 ```
