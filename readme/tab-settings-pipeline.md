@@ -13,7 +13,9 @@ This is the first Settings sub-tab.
 
 ## How a caption is made
 
-For `wolf.png`, the tagger runs first. Every captioner then writes one
+Take an image called `wolf.png` as the example (this page keeps using
+it; your images' files are named after them the same way). For
+`wolf.png`, the tagger runs first. Every captioner then writes one
 caption, and llama-server writes one per checked variant. Each result is
 a **piece**. The pieces are stored in `wolf.xtag.json`, and `wolf.txt` is
 put together from them:

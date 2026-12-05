@@ -1,8 +1,10 @@
 # Batch processing tab
 
 Captions every image in a folder with the pipeline. For each image it
-writes `wolf.xtag.json` (the pieces) and `wolf.txt` (the caption file)
-next to `wolf.png` - see [the caption files](tab-settings-pipeline.md#the-caption-files).
+writes two files next to it, named after the image - for an image
+`wolf.png`, for example, `wolf.xtag.json` (the pieces) and `wolf.txt`
+(the caption file). See [the caption files](tab-settings-pipeline.md#the-caption-files).
+This page keeps using `wolf.png` as the example.
 
 The tab can only be opened while the pipeline is started and every
 backend in it is running - see [Settings – Pipeline](tab-settings-pipeline.md).

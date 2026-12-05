@@ -22,7 +22,10 @@ the pipeline isn't running.
 
 ## Pieces
 
-For an image with a `wolf.xtag.json`, Review shows every piece in it,
+Every image's pieces are stored in a `.xtag.json` named after it - for
+an image `wolf.png`, `wolf.xtag.json`, next to its caption file
+`wolf.txt` (this page keeps using `wolf.png` as the example). For an
+image with a `wolf.xtag.json`, Review shows every piece in it,
 whatever made it - also pieces of variants that aren't in the pipeline
 any more:
 

@@ -1,11 +1,12 @@
 # XenoTagger user manual
 
 XenoTagger captions images for LoRA training datasets. Point it at a
-folder, and every image gets a caption file (`wolf.txt` next to
-`wolf.png`) that trainers like OneTrainer or kohya read.
+folder, and every image gets a caption file next to it, named after the
+image, that trainers like OneTrainer or kohya read.
 
-Throughout this manual, `wolf.png` stands for any image: its caption
-files are always named after the image itself.
+Throughout this manual, an image called `wolf.png` is used as the
+example: its caption file is `wolf.txt`, and the file with its pieces
+`wolf.xtag.json`. Your images' files are named after them the same way.
 
 The captions come from a **pipeline** you put together:
 
