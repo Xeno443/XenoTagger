@@ -25,10 +25,10 @@ clears the previous result.
   While it runs, **Caption** turns into **Interrupt**: the first click
   stops the current caption within a moment, a second click stops the
   pipeline.
-- **Save** - opens a Save dialog with the file name already filled in
-  from the image (`wolf.png` → `wolf.txt`) and writes two files: `wolf.txt`
-  (the caption file, as shown in the preview) and `wolf.xtag.json` (the
-  pieces it was made from). Pick the folder - usually the one the image
+- **Save** - opens a Save dialog with the image's name already filled in,
+  ending in `.txt` (for an image `wolf.png`: `wolf.txt`), and writes two
+  files: `wolf.txt` (the caption file, as shown in the preview) and
+  `wolf.xtag.json` (the pieces it was made from). Pick the folder - usually the one the image
   is in; the dialog starts in the XenoTagger folder, because the browser
   never tells the app where an uploaded image came from. An existing
   `wolf.xtag.json` there is replaced.
