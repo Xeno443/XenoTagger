@@ -1,5 +1,5 @@
 {
-  "_comment": "Curated list of downloadable vision models. TEST DATA - one real entry (gemma-4-12b-it) for building/exercising the Models tab's merge-with-local logic. Trim the quant/mmproj lists down before this goes live; it currently lists far more than a real curated entry would, on purpose, to exercise every local/curated/downloading combination in the UI.",
+  "_comment": "Curated list of downloadable vision models, shown in the Models tab (backends/llama/catalog.py). Recommended for captioning: Gemma 4 26B-A4B (fast MoE) and Gemma 4 31B (dense) - see the readme.",
   "models": [
     {
       "folder_name": "unsloth-gemma-4-12b-it-GGUF",
@@ -43,50 +43,9 @@
       ]
     },
     {
-      "folder_name": "mradermacher-MeroMero-v2-31B-GGUF",
-      "name": "G4 MeroMero v2 31B (mradermacher)",
-      "description": "mradermacher's GGUF quantizations of G4-MeroMero-v2-31B. This folder already has a local Q4_K_M quant and mmproj-Q8_0 downloaded, so this entry doubles as a test of the partial-local-plus-curated merge case, not just the fully-curated one.",
-      "source_org": "mradermacher",
-      "source_url": "https://huggingface.co/mradermacher/G4-MeroMero-v2-31B-GGUF",
-      "quants": [
-        {
-          "name": "G4-MeroMero-v2-31B.Q3_K_M",
-          "url": "https://huggingface.co/mradermacher/G4-MeroMero-v2-31B-GGUF/resolve/main/G4-MeroMero-v2-31B.Q3_K_M.gguf",
-          "size_bytes": 15287108480
-        },
-        {
-          "name": "G4-MeroMero-v2-31B.Q4_K_M",
-          "url": "https://huggingface.co/mradermacher/G4-MeroMero-v2-31B-GGUF/resolve/main/G4-MeroMero-v2-31B.Q4_K_M.gguf",
-          "size_bytes": 18687062912
-        },
-        {
-          "name": "G4-MeroMero-v2-31B.Q5_K_M",
-          "url": "https://huggingface.co/mradermacher/G4-MeroMero-v2-31B-GGUF/resolve/main/G4-MeroMero-v2-31B.Q5_K_M.gguf",
-          "size_bytes": 21845570432
-        },
-        {
-          "name": "G4-MeroMero-v2-31B.Q6_K",
-          "url": "https://huggingface.co/mradermacher/G4-MeroMero-v2-31B-GGUF/resolve/main/G4-MeroMero-v2-31B.Q6_K.gguf",
-          "size_bytes": 25201484672
-        }
-      ],
-      "mmprojs": [
-        {
-          "name": "G4-MeroMero-v2-31B.mmproj-Q8_0",
-          "url": "https://huggingface.co/mradermacher/G4-MeroMero-v2-31B-GGUF/resolve/main/G4-MeroMero-v2-31B.mmproj-Q8_0.gguf",
-          "size_bytes": 809541696
-        },
-        {
-          "name": "G4-MeroMero-v2-31B.mmproj-f16",
-          "url": "https://huggingface.co/mradermacher/G4-MeroMero-v2-31B-GGUF/resolve/main/G4-MeroMero-v2-31B.mmproj-f16.gguf",
-          "size_bytes": 1198956864
-        }
-      ]
-    },
-    {
       "folder_name": "unsloth-gemma-4-31B-it-GGUF",
       "name": "Gemma 4 31B Instruct (unsloth)",
-      "description": "Unsloth's GGUF quantizations of Google's Gemma 4 31B instruction-tuned vision model, including their own 'UD' dynamic quants. This folder already has a local UD-Q4_K_XL quant and mmproj-BF16 downloaded.",
+      "description": "Unsloth's GGUF quantizations of Google's Gemma 4 31B instruction-tuned vision model, including their own 'UD' dynamic quants. Dense: a bit more careful than the 26B-A4B MoE, about 3-4x slower, and slows down a lot once it doesn't fit in VRAM.",
       "source_org": "unsloth",
       "source_url": "https://huggingface.co/unsloth/gemma-4-31B-it-GGUF",
       "quants": [
@@ -173,7 +132,7 @@
     {
       "folder_name": "Huihui-Qwen3-VL-8B-Instruct-abliterated",
       "name": "Huihui Qwen3-VL 8B Instruct abliterated (mradermacher)",
-      "description": "mradermacher's GGUF quantizations of huihui-ai's abliterated Qwen3-VL 8B. Same file naming/sizes as this folder's existing local Q8_0 quant and mmproj-Q8_0, so this is very likely the same original source already partially downloaded here.",
+      "description": "mradermacher's GGUF quantizations of huihui-ai's abliterated Qwen3-VL 8B - small enough for 8GB cards without offloading.",
       "source_org": "mradermacher",
       "source_url": "https://huggingface.co/mradermacher/Huihui-Qwen3-VL-8B-Instruct-abliterated-GGUF",
       "quants": [
