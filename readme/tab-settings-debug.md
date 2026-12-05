@@ -2,7 +2,6 @@
 
 Logging and the [Debuglog](tab-debuglog.md) tab.
 
-<!-- shot: settings-debug.png - Settings → Debug: the two checkboxes with the Extended logging info text -->
 ![Settings – Debug](images/settings-debug.png)
 
 The app always writes a log to `webui\logs\app.log`, started fresh on

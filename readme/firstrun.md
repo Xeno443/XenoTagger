@@ -43,7 +43,6 @@ This adds a `llama` folder next to `run.cmd`.
 4. When it's done, the button reads **Set as active model** - click it.
    The row gets a ★ in the **A** column.
 
-<!-- shot: firstrun-models.png - Models tab, Gemma 26B-A4B row selected, Quant chosen, button "Set as active model" (or ★ just set + infotext) -->
 ![Models tab with a model set as active](images/firstrun-models.png)
 
 ## 4. Optional: add Hydra (and Furrence2)
@@ -76,7 +75,6 @@ the same way on **Settings → [Furrence2](tab-settings-furrence2.md)**.
 5. Every light turns 🟢, the status bar reads `Pipeline: started`, and
    **Single image** and **Batch processing** can be opened.
 
-<!-- shot: firstrun-pipeline.png - Settings → Pipeline right after Start: green lights for Hydra + llama-server, "Pipeline started: Hydra, llama-server." -->
 ![Settings – Pipeline after Start](images/firstrun-pipeline.png)
 
 If a light turns 🔴 or the start fails, the reason is shown under the

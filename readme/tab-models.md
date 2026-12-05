@@ -8,7 +8,6 @@ which vision model llama-server uses. Not sure which one to take? See
 The tab always works, also while the pipeline is stopped or llama-server
 runs in External mode.
 
-<!-- shot: models-overview.png - Models tab, Show: All, a few curated + one local row, one Gemma row selected with Quant/mmproj dropdowns filled -->
 ![Models tab overview](images/models-overview.png)
 
 ## The list
@@ -26,7 +25,6 @@ Click a row to see it - that alone changes nothing.
 
 ## Choosing and downloading
 
-<!-- shot: models-actions.png - dropdowns Quant + mmproj with "(on disk ...)"/"(download ...)" entries, action button reading "Download", Open settings, Refresh -->
 ![Quant and mmproj dropdowns with the action buttons](images/models-actions.png)
 
 For a llama-server row, two dropdowns appear:

@@ -9,7 +9,6 @@ backend in it is running - see [Settings – Pipeline](tab-settings-pipeline.md)
 Otherwise its label is greyed out, and if the pipeline stops while you're
 on it, you're moved to the Review tab.
 
-<!-- shot: single-overview.png - Single tab after a Caption with Hydra + two llama variants, all boxes filled, preview filled -->
 ![Single image tab with a captioned image](images/single-overview.png)
 
 ## Image
@@ -39,7 +38,6 @@ interrupted it, whatever was made is still shown and can be saved.
 
 ## Trigger word, pieces and preview
 
-<!-- shot: single-boxes.png - right column close-up: Trigger word, hydra box, two llama boxes with their labels, Caption file (preview) -->
 ![Trigger word, piece boxes and preview](images/single-boxes.png)
 
 - **Trigger word** - put in front of every line of the caption file

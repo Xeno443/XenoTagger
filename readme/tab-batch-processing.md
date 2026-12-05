@@ -7,7 +7,6 @@ next to `wolf.png` - see [the caption files](tab-settings-pipeline.md#the-captio
 The tab can only be opened while the pipeline is started and every
 backend in it is running - see [Settings – Pipeline](tab-settings-pipeline.md).
 
-<!-- shot: batch-overview.png - Batch tab during a run: folder filled, preview image, last file + caption, infotext with progress/ETA/tok/s -->
 ![Batch processing tab during a run](images/batch-overview.png)
 
 ## Folder, trigger word and already captioned images

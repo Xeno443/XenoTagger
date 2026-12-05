@@ -4,7 +4,6 @@ The app's log and llama-server's own output, live, for troubleshooting.
 Hidden by default - turn it on in [Settings – Debug](tab-settings-debug.md)
 and restart the app.
 
-<!-- shot: debuglog.png - Debuglog tab with app log lines (a batch's per-image lines) and llama-server output -->
 ![Debuglog tab](images/debuglog.png)
 
 ## App log

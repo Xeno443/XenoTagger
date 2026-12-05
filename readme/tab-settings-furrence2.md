@@ -11,7 +11,6 @@ Whether Furrence2 runs is its **Run** checkbox in
 starts it. Its model weights are licensed for non-commercial use only
 (cc-by-nc-4.0).
 
-<!-- shot: settings-furrence2.png - Settings → Furrence2 on a set-up install: intro, status, Model line + Show in Models, Reinstall button, the two length fields -->
 ![Settings – Furrence2](images/settings-furrence2.png)
 
 ## Setup

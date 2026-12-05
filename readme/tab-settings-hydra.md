@@ -11,7 +11,6 @@ Whether Hydra runs is its **Run** checkbox in
 [Settings – Pipeline](tab-settings-pipeline.md); starting the pipeline
 loads it. This page sets it up and decides which tags it keeps.
 
-<!-- shot: settings-hydra.png - Settings → Hydra on a set-up install: status line, Model line + Show in Models, Install button greyed, Device, sliders, implications, filters, vocab -->
 ![Settings – Hydra](images/settings-hydra.png)
 
 ## Setup

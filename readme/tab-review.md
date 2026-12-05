@@ -8,7 +8,6 @@ and writes caption files; it uses a model only when you click
 Review works without a started pipeline - it's the tab you land on when
 the pipeline isn't running.
 
-<!-- shot: review-overview.png - Review on a captioned folder: image, trigger + hydra + llama boxes with Delete buttons, preview, buttons, table with mixed statuses -->
 ![Review tab overview](images/review-overview.png)
 
 ## Folder and image
@@ -27,7 +26,6 @@ For an image with a `wolf.xtag.json`, Review shows every piece in it,
 whatever made it - also pieces of variants that aren't in the pipeline
 any more:
 
-<!-- shot: review-boxes.png - close-up of the box column: Trigger word, hydra, two llama boxes, one marked "deleted on Save" with Restore, Caption file (preview) -->
 ![Piece boxes with Delete and Restore](images/review-boxes.png)
 
 - **Trigger word** - the trigger word this image's caption uses.
@@ -56,7 +54,6 @@ bottom.
 
 ## Save, Recaption and unsaved changes
 
-<!-- shot: review-unsaved.png - the unsaved-changes bar: "Unsaved changes in wolf.png." [Save] [Cancel] [Ignore] + the Save when moving checkbox -->
 ![Unsaved changes bar](images/review-unsaved.png)
 
 - **Save** - writes your changes to `wolf.xtag.json` and builds

@@ -11,7 +11,6 @@ Whether llama-server runs is its **Run** checkbox in Settings –
 Pipeline; starting the pipeline starts it. Changes on this page apply
 from the next pipeline start.
 
-<!-- shot: settings-llama.png - Settings → Llama, Managed mode, llama.cpp installed: intro, Installed line, Model line + Show in Models, backend dropdown + Reinstall, port/GPU layers/context, generation group with thinking checkbox, resize group -->
 ![Settings – Llama](images/settings-llama.png)
 
 Below the intro, **Installed:** says which llama.cpp build is installed,

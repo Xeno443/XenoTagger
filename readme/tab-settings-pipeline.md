@@ -9,7 +9,6 @@ it, except for **Recaption**.
 
 This is the first Settings sub-tab.
 
-<!-- shot: settings-pipeline.png - Settings → Pipeline, started: buttons + lights, Hydra box, llama box with three variants (long2/medium2/short2), Furrence2 box, Output, Preview -->
 ![Settings – Pipeline](images/settings-pipeline.png)
 
 ## How a caption is made
