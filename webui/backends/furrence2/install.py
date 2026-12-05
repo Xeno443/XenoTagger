@@ -6,8 +6,9 @@ huggingface_hub<1.0 - and Gradio needs >=1.16, so it can never be
 installed next to the app:
   - SYSTEM_DEPS go into whichever interpreter runs this app
     (sys.executable - system\\python, or a user's .venv), like Hydra's:
-    torch (cu130) for the worker, safetensors + numpy for the fp16
-    conversion below, which runs in the app process.
+    torch (cu130) for the worker. safetensors + numpy for the fp16
+    conversion below (it runs in the app process) are also in
+    requirements.txt, so the model can be downloaded before these.
   - LIB_REQUIREMENTS go into LIB_DIR via `pip install --target`. Only the
     worker process (worker.py) ever puts LIB_DIR on its sys.path, ahead
     of everything else, so its transformers/huggingface_hub never meet
@@ -25,7 +26,8 @@ system\\ so a .venv install works the same.
 The model repo ships fp32 weights (3.3GB) and no code or tokenizer. The
 download lands as model.fp32.safetensors; convert_to_fp16() (the
 download's after_download step) writes the fp16 model.safetensors the
-worker loads (1.6GB) and deletes the fp32 file. The llama backend's GGUF
+worker loads (1.6GB) and deletes the fp32 file. If the conversion fails,
+the fp32 file stays and the next download only reruns it. The llama backend's GGUF
 scanner only globs *.gguf, so this folder never shows up as a llama row.
 """
 
@@ -133,9 +135,14 @@ def download_items() -> list[DownloadItem]:
             label="config.json", size_bytes=CONFIG_SIZE_BYTES,
         ))
     if not WEIGHTS_PATH.exists():
+        # A leftover fp32 file (failed conversion) isn't downloaded again:
+        # download_one sees it at dest_path and only reruns the conversion.
+        label = ("model.safetensors (converting the downloaded fp32 file to fp16)"
+                 if FP32_PATH.exists()
+                 else "model.safetensors (fp32, converted to fp16 after download)")
         items.append(DownloadItem(
             url=f"{MODEL_REPO_URL}/model.safetensors", dest_path=FP32_PATH,
-            label="model.safetensors (fp32, converted to fp16 after download)",
+            label=label,
             size_bytes=FP32_SIZE_BYTES, after_download=convert_to_fp16,
         ))
     return items

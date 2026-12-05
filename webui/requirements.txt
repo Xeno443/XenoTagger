@@ -3,3 +3,4 @@ Pillow
 pandas
 requests
 gguf
+safetensors

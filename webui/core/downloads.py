@@ -57,7 +57,8 @@ class DownloadItem:
     # Runs on the finished file (dest_path) right after the rename, still
     # inside download_one - e.g. converting weights to a smaller format.
     # An exception from it propagates like a failed download, but the
-    # downloaded file stays in place.
+    # downloaded file stays in place - the next download_one of the item
+    # then skips the transfer and only reruns this step.
     after_download: Optional[Callable[[Path], None]] = None
 
 
@@ -80,6 +81,19 @@ def download_one(
     cumulative byte count written so far - the UI side turns
     that into a percentage/speed display; this module has no opinion on
     how it's shown, only that it's a running total, not a delta."""
+    if item.dest_path.exists():
+        # Only a complete transfer is ever renamed to dest_path, so this is
+        # one whose after_download step failed (or was cut off) last time -
+        # e.g. Furrence2's fp32 file left over by a failed fp16 conversion.
+        # Retry just the step instead of downloading it again.
+        log.info("Already downloaded, skipping the transfer: %s", item.dest_path)
+        if on_progress:
+            on_progress(item.size_bytes)
+        if item.after_download is not None:
+            log.info("Running post-download step for %s", item.label)
+            item.after_download(item.dest_path)
+        return True
+
     item.dest_path.parent.mkdir(parents=True, exist_ok=True)
     part_path = item.dest_path.with_name(item.dest_path.name + ".part")
     log.info("Downloading %s -> %s", item.label, item.dest_path)
