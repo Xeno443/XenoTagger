@@ -1,9 +1,12 @@
-"""Debuglog tab (opt-in via Settings -> Debug) and the Python log capture
-behind it."""
+"""Debuglog tab (opt-in via Settings -> Debug) and the GUI's log setup:
+logs/app.log is always written, the in-memory buffer behind the tab only
+when the tab is on. Levels: core.logsetup (normal, or extended via
+Settings -> Debug)."""
 
 from __future__ import annotations
 
 import logging
+import os
 from collections import deque
 
 import gradio as gr
@@ -11,21 +14,21 @@ import gradio as gr
 from backends.llama.server import LOG_PATH
 from backends.llama.session import has_managed_process
 from core import config as config_mod
+from core import logsetup
 from ui import state
 from ui.context import BuildContext
 
 log = logging.getLogger("app")  # fixed name, see app.py
 
-# Debug tab: captures log output from our own Python code (core.*/backends.* modules
-# all log via the standard `logging` module, but nothing was ever attached
-# to see it before this) into a bounded in-memory buffer, AND a plain text
-# file - the buffer is what the Debug tab's textbox polls, the file is for
-# anything that can't/didn't have the tab open when something happened
-# (including, deliberately, a coding assistant working on this repo, which
-# has no way to peek into this process's own live memory - unlike the
-# textbox, a file is something that can just be read after the fact).
+# Our own code's log output (core.*/backends.*/app all log via the
+# standard `logging` module) goes to a plain text file - readable after
+# the fact, by the user or a coding assistant working on this repo - and,
+# with the Debuglog tab on, to a bounded buffer the tab's textbox polls.
 _PY_LOG_BUFFER: deque[str] = deque(maxlen=2000)
 PY_LOG_PATH = config_mod.WEBUI_DIR / "logs" / "app.log"
+# The run before this one - app.log starts fresh on every launch, and a
+# crash followed by a relaunch shouldn't lose what led up to it.
+PREVIOUS_LOG_PATH = PY_LOG_PATH.with_name("app.previous.log")
 
 
 class _BufferLogHandler(logging.Handler):
@@ -33,44 +36,34 @@ class _BufferLogHandler(logging.Handler):
         _PY_LOG_BUFFER.append(self.format(record))
 
 
-def setup_debug_logging() -> None:
-    """Attaches the buffer + file handlers below, if debug_tab_enabled -
-    called once from app.py's main(), deliberately NOT at module import time. This
-    module gets imported directly by ad-hoc test scripts too (this
-    project's normal testing approach this session, e.g. `import app`
-    from a scratch script to exercise a handler function without a live
-    server) - attaching a mode="w" FileHandler at import time meant every
-    such import truncated PY_LOG_PATH out from under whatever the
-    actually-running app process had already written to it. Scoping
-    this to the real entrypoint keeps a plain `import app` side-effect-
-    free on disk."""
-    if not state.current_cfg.debug_tab_enabled:
-        return
-    log_formatter = logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+def setup_logging() -> None:
+    """Attaches the file handler (and the buffer, if debug_tab_enabled)
+    and sets the levels - called once from app.py's main(), deliberately
+    NOT at module import time: scratch test scripts `import app` too, and
+    a mode="w" FileHandler attached at import truncated the running app's
+    log out from under it. Scoping this to the real entrypoint keeps a
+    plain `import app` side-effect-free on disk."""
+    formatter = logging.Formatter(logsetup.LOG_FORMAT)
+    root = logging.getLogger()
 
-    buffer_handler = _BufferLogHandler()
-    buffer_handler.setFormatter(log_formatter)
-    logging.getLogger().addHandler(buffer_handler)
+    if state.current_cfg.debug_tab_enabled:
+        buffer_handler = _BufferLogHandler()
+        buffer_handler.setFormatter(formatter)
+        root.addHandler(buffer_handler)
 
-    # Truncated fresh on every app start, matching backends.llama.server's own
-    # LOG_PATH (llama-server.log) convention - this is meant as a live
-    # window into the CURRENT run, not an accumulating history across
-    # restarts (which, this session, happen often during iteration).
+    # Fresh on every app start, like llama-server.log (the previous run is
+    # kept as app.previous.log).
     PY_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        if PY_LOG_PATH.exists():
+            os.replace(PY_LOG_PATH, PREVIOUS_LOG_PATH)
+    except OSError:
+        pass  # opened elsewhere - mode="w" below just starts it over
     file_handler = logging.FileHandler(PY_LOG_PATH, mode="w", encoding="utf-8")
-    file_handler.setFormatter(log_formatter)
-    logging.getLogger().addHandler(file_handler)
+    file_handler.setFormatter(formatter)
+    root.addHandler(file_handler)
 
-    # Deliberately NOT touching the root logger's level. Elevating only our
-    # own namespaces to DEBUG (rather than the root, which every library's
-    # logger inherits from when it has no level of its own) means Gradio's
-    # httpx/httpcore/asyncio internals - and anything else - stay at their
-    # own quiet default instead of flooding this with unrelated chatter.
-    # "backends" covers every backend module's __name__ logger
-    # (backends.llama.server etc.).
-    logging.getLogger("core").setLevel(logging.DEBUG)
-    logging.getLogger("backends").setLevel(logging.DEBUG)
-    logging.getLogger("app").setLevel(logging.DEBUG)
+    logsetup.set_extended(state.current_cfg.debug_extended_logging)
 
 
 def get_python_debug_text() -> str:
@@ -108,7 +101,7 @@ def clear_debug_ui() -> tuple[str, str]:
 def build(ctx: BuildContext):
     cfg = state.current_cfg
     with gr.Tab("Debuglog", visible=cfg.debug_tab_enabled):
-        gr.Markdown(f"**Python debug log** (also written to `{PY_LOG_PATH}`)")
+        gr.Markdown(f"**App log** (also written to `{PY_LOG_PATH}`)")
         debug_python_box = gr.Textbox(
             lines=18, max_lines=18, interactive=False, show_label=False,
             value=get_python_debug_text(),

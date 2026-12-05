@@ -84,7 +84,8 @@ from ui import pipeline_status, state, tab_batch, tab_debuglog, tab_models, tab_
 from ui.context import BuildContext
 from ui.css import ALL_CSS
 from ui.operation import current_operation, operation_lock, operation_status_text
-from ui.tab_debuglog import setup_debug_logging
+from core import logsetup
+from ui.tab_debuglog import setup_logging
 
 log = logging.getLogger("app")  # fixed name, not __name__ - which is "__main__"
                                   # when run directly (the real usage) but
@@ -309,7 +310,7 @@ UI_PORT = 7901
 def _ui_port_in_use(wait: float = 3.0) -> bool:
     """Whether something is already listening on UI_PORT, checked before
     anything else - so a second instance stops with a plain message
-    instead of Gradio's traceback, and before setup_debug_logging()
+    instead of Gradio's traceback, and before setup_logging()
     truncates the running instance's log file.
 
     A connect test, not a bind test: a plain bind can fail on a port that
@@ -354,7 +355,14 @@ def main() -> None:
             file=sys.stderr,
         )
         sys.exit(1)
-    setup_debug_logging()
+    setup_logging()
+    cfg = state.current_cfg
+    log.info(
+        "XenoTagger %s - Python %s, Gradio %s, %s", config_mod.app_version(),
+        platform.python_version(), gr.__version__, platform.platform(),
+    )
+    log.info("Settings (%s), changed from defaults: %s", config_mod.SETTINGS_PATH, logsetup.non_default_settings(cfg))
+    log.info("Extended logging %s", "on" if cfg.debug_extended_logging else "off")
     for backend in BACKENDS:
         atexit.register(backend.on_exit)
     demo = build_app()

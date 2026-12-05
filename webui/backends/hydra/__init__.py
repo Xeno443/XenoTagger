@@ -59,6 +59,11 @@ class HydraBackend(Backend):
             return "Hydra's model isn't downloaded (Models tab)."
         return None
 
+    def describe_settings(self, cfg: AppConfig) -> str:
+        return (f"device={cfg.hydra_device}, metric={cfg.hydra_metric}, implications={cfg.hydra_implications}, "
+                f"exclude_categories={cfg.hydra_exclude_categories!r}, exclude_tags={cfg.hydra_exclude_tags!r}, "
+                f"max_tags={cfg.hydra_max_tags or 'no cap'}")
+
     def tag(self, cfg: AppConfig, image: ImageInput) -> list[Tag]:
         result = classifier.classify(image, cfg)
         categories = classifier.label_categories()

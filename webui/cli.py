@@ -29,7 +29,7 @@ import time
 from pathlib import Path
 
 from core import config as config_mod
-from core import pipeline
+from core import logsetup, pipeline
 from core.batch import run_batch
 from core.downloads import download_one
 from backends import BACKENDS as REGISTRY
@@ -89,15 +89,14 @@ def setup_logging(log_file: str | None, debuglog: str | None, verbose: bool) -> 
 
     root = logging.getLogger()
     # Deliberately NOT touching the root logger's level - only our own
-    # namespaces ("core", "backends", "cli") get elevated below. Every third-party
+    # namespaces (core.logsetup.OUR_LOGGERS) get elevated below. Every third-party
     # library's logger (urllib3, httpcore, asyncio, ...) inherits from root
     # when it has no level of its own, so leaving root alone keeps them all
     # at their own quiet default instead of flooding output with unrelated
     # chatter the moment DEBUG is wanted for our own code.
-    our_level = logging.DEBUG if (verbose or debuglog) else logging.INFO
-    logging.getLogger("core").setLevel(our_level)
-    logging.getLogger("backends").setLevel(our_level)
-    logging.getLogger("cli").setLevel(our_level)
+    # The GUI's "Extended logging" setting doesn't apply here: -v and
+    # --debuglog are the CLI's switch for it.
+    logsetup.set_extended(bool(verbose or debuglog))
 
     console = logging.StreamHandler(sys.stdout)
     console.setLevel(console_level)
@@ -115,9 +114,7 @@ def setup_logging(log_file: str | None, debuglog: str | None, verbose: bool) -> 
         Path(debuglog).parent.mkdir(parents=True, exist_ok=True)
         debug_handler = logging.FileHandler(debuglog, encoding="utf-8")
         debug_handler.setLevel(logging.DEBUG)
-        debug_handler.setFormatter(
-            logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
-        )
+        debug_handler.setFormatter(logging.Formatter(logsetup.LOG_FORMAT))
         root.addHandler(debug_handler)
 
 
@@ -246,6 +243,8 @@ def main(argv=None) -> int:
         cfg.model_name = args.model
     if args.mmproj is not None:
         cfg.mmproj_name = args.mmproj
+    log.info("XenoTagger %s CLI - %s", config_mod.app_version(), " ".join(sys.argv[1:] if argv is None else argv))
+    log.info("Settings (%s), changed from defaults: %s", config_mod.SETTINGS_PATH, logsetup.non_default_settings(cfg))
 
     directory = Path(args.dir)
     if not directory.is_dir():
@@ -277,12 +276,11 @@ def main(argv=None) -> int:
         return crash_check["crashed"]
 
     def on_progress(i, total, path, status, text, detail, outputs):
-        line = f"[{i}/{total}] {status}: {path.name}"
+        # run_batch logs the "[i/total] name: status" line itself.
         if text:
-            line += f" -> {text}"
-        if detail:
-            line += f" ({detail})"
-        log.info("%s", line)
+            log.info("  %s -> %s", path.name, text)
+        elif detail and status != "failed":  # a failure is already logged as a warning
+            log.info("  %s: %s", path.name, detail)
 
     try:
         result = run_batch(

@@ -184,12 +184,14 @@ class AppConfig:
     # Output box and prefills the Single/Batch trigger fields.
     trigger_word: str = ""
 
-    # Off by default: when disabled, no log handler is even attached (not
-    # just hidden), so there's no formatting/buffering overhead anywhere in
-    # the app from log calls nobody's going to look at. Takes effect on
-    # next app restart, same as the other settings that affect UI structure
-    # or process startup.
+    # The Debuglog tab (a live view of logs/app.log and llama-server's
+    # output). logs/app.log itself is always written. Takes effect on next
+    # app restart - it changes the UI structure.
     debug_tab_enabled: bool = False
+    # Extended logging: DEBUG detail in logs/app.log (prompts, token and
+    # context use, timings, a thinking model's reasoning) instead of just
+    # parameters, results and averages - see core.logsetup. Applied on Save.
+    debug_extended_logging: bool = False
 
     # Hydra 3.5 (RedRocket) e621 tagger - backends.hydra. Whether it runs
     # is pipeline_run; loading it is start_pipeline's job.
@@ -244,13 +246,14 @@ class AppConfig:
 
     # Review's "Save when moving to another image" checkbox, saved as soon
     # as it's clicked (on the Review tab, not Settings). UI-only - not in
-    # the pipeline's start-time comparison (see NOT_PIPELINE_KEYS).
+    # the pipeline's start-time comparison (see NOT_PIPELINE_KEYS, which
+    # also holds the two debug_* keys above).
     review_save_on_move: bool = False
 
 
 # Keys that don't affect a started pipeline - changing one never asks for
 # a restart (ui.pipeline_status' restart_needed).
-NOT_PIPELINE_KEYS = ("review_save_on_move",)
+NOT_PIPELINE_KEYS = ("review_save_on_move", "debug_tab_enabled", "debug_extended_logging")
 
 
 def pipeline_relevant(cfg: AppConfig) -> AppConfig:

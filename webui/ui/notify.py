@@ -23,8 +23,8 @@ _POPUP_FNS = {"info": gr.Info, "warning": gr.Warning, "error": gr.Warning}
 def notify(text: str, level: str = "info") -> None:
     """The one place a Gradio popup toast gets fired - replaces what used
     to be scattered direct gr.Info/gr.Warning calls. level picks both the
-    log.<level>() call (auto-captured by the debug log/file when enabled -
-    see setup_debug_logging) and the matching popup type - see
+    log.<level>() call (written to logs/app.log - see ui.tab_debuglog's
+    setup_logging) and the matching popup type - see
     _POPUP_FNS above for why "error" still pops a warning-styled toast,
     not a red one. This always pops a toast - for a message that should
     only be logged, call log.<level>() directly instead.

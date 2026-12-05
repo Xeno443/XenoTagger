@@ -445,7 +445,8 @@ def recaption_ui(confirmed: bool, items, index):
             "interrupted": "Recaption interrupted - nothing changed.",
             "skipped": f"Not recaptioned: {r.reason}.",
         }[r.status]
-        log.info("Review: %s", message)
+        summary = pipeline.timing_summary(r.image)
+        log.info("Review: %s%s", message, f" - {summary}" if summary else "")
         changed = r.status in ("done", "failed")
         result = {"mode": mode, "new": r.image.new, "message": message} if changed else None
         yield out(message, result=result, controls=idle)

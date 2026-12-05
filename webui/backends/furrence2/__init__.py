@@ -65,6 +65,9 @@ class Furrence2Backend(Backend):
             return "Furrence2's model isn't downloaded (Models tab)."
         return None
 
+    def describe_settings(self, cfg: AppConfig) -> str:
+        return f"length {cfg.furrence2_length_min}-{cfg.furrence2_length_max}"
+
     def shutdown(self, cfg: AppConfig) -> None:
         worker_client.stop()
 

@@ -135,6 +135,10 @@ def run_single_ui(image_path, trigger_word: str):
         else:
             notes = "; ".join(f"{piece}: {out.note}" for piece, out in result.outputs.items() if out.note)
             status = f"Finished in {elapsed}" + (f" ({notes})" if notes else "") + "."
+        outcome = "interrupted" if status.startswith("Interrupted") else (
+            "finished with problems" if result.errors else "finished")
+        summary = pipeline.timing_summary(result)
+        log.info("Single: %s after %s%s", outcome, elapsed, f" - {summary}" if summary else "")
         # Whatever was made is shown (and can be saved), even after an
         # interrupt or a failed step.
         made = None

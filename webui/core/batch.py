@@ -12,12 +12,14 @@ also Review's (core.review).
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
+from . import pipeline
 from .backend import CaptionOutput
-from .pipeline import Plan, process_file
+from .pipeline import ImageResult, Plan, process_file
 
 log = logging.getLogger(__name__)
 
@@ -80,10 +82,14 @@ def run_batch(
     conflicts = name_conflicts(images)
     result = BatchResult(conflicts=sorted(conflicts))
     total = len(images)
-    log.info("Starting batch: %d image(s) in %s (mode=%s)", total, directory, mode)
+    log.info(
+        "Starting batch: %d image(s) in %s, mode %s, trigger %s, pieces: %s", total, directory, mode,
+        "(default)" if trigger_word is None else repr(trigger_word), ", ".join(plan.piece_ids),
+    )
     if conflicts:
         log.warning("Skipping %d image(s) that share a name with another: %s",
                     len(conflicts), ", ".join(p.name for p in sorted(conflicts)))
+    stats = _Stats(start=time.monotonic())
 
     for i, image_path in enumerate(images, start=1):
         if should_stop is not None and should_stop():
@@ -112,6 +118,11 @@ def run_batch(
         else:  # interrupted
             result.aborted = True
             detail = "interrupted"
+        stats.add(r.image)
+        if r.status != "skipped":
+            summary = pipeline.timing_summary(r.image)
+            log.info("[%d/%d] %s: %s%s%s", i, total, image_path.name, r.status,
+                     f" in {summary}" if summary else "", stats.eta(total - i))
         if progress_cb:
             progress_cb(i, total, image_path, r.status, r.text, detail, r.image.outputs)
         if r.status == "interrupted":
@@ -119,7 +130,63 @@ def run_batch(
             break
 
     log.info(
-        "Batch %s: %d captioned, %d skipped, %d failed",
+        "Batch %s: %d captioned, %d skipped, %d failed in %s",
         "stopped" if result.aborted else "complete", result.done, result.skipped, result.failed,
+        _duration(time.monotonic() - stats.start),
     )
+    stats.log_averages()
     return result
+
+
+def _duration(seconds: float) -> str:
+    seconds = int(seconds)
+    if seconds < 60:
+        return f"{seconds}s"
+    if seconds < 3600:
+        return f"{seconds // 60}m {seconds % 60}s"
+    return f"{seconds // 3600}h {seconds % 3600 // 60}m"
+
+
+@dataclass
+class _Stats:
+    """Averages over the images a model actually ran on (skipped ones
+    took no model time) - for the log."""
+    start: float
+    images: int = 0
+    seconds: float = 0.0  # model time of those images
+    # piece -> [steps, seconds, tokens, generation seconds]. Generation
+    # time is tokens / tok/s, like the Batch tab's avg tok/s, so long
+    # captions weigh more than short ones.
+    pieces: dict[str, list] = field(default_factory=dict)
+
+    def add(self, image: ImageResult) -> None:
+        if not image.seconds:
+            return
+        self.images += 1
+        self.seconds += sum(image.seconds.values())
+        for piece, seconds in image.seconds.items():
+            s = self.pieces.setdefault(piece, [0, 0.0, 0, 0.0])
+            s[0] += 1
+            s[1] += seconds
+            out = image.outputs.get(piece)
+            if out is not None and out.tokens and out.tokens_per_second:
+                s[2] += out.tokens
+                s[3] += out.tokens / out.tokens_per_second
+
+    def eta(self, remaining: int) -> str:
+        """' · ETA 12m 3s' from the wall time so far - "" until there's one."""
+        if not self.images or not remaining:
+            return ""
+        per_image = (time.monotonic() - self.start) / self.images
+        return f" · ETA {_duration(per_image * remaining)}"
+
+    def log_averages(self) -> None:
+        if not self.images:
+            return
+        log.info("Batch averages over %d image(s) a model ran on: %.1fs per image", self.images,
+                 self.seconds / self.images)
+        for piece, (steps, seconds, tokens, gen_seconds) in self.pieces.items():
+            line = f"  {piece}: {seconds / steps:.1f}s"
+            if gen_seconds:
+                line += f", {tokens / steps:.0f} tokens, {tokens / gen_seconds:.1f} tok/s"
+            log.info("%s (%d step(s))", line, steps)

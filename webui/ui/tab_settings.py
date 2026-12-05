@@ -39,7 +39,7 @@ import gradio as gr
 
 from backends import BACKENDS
 from core import config as config_mod
-from core import pipeline
+from core import logsetup, pipeline
 from ui import state
 from ui.context import BuildContext
 from ui.downloads_queue import download_abort_all
@@ -186,7 +186,11 @@ def _save(values) -> bool:
         old_cfg = state.current_cfg
         state.current_cfg = replace(old_cfg, **updates)
         config_mod.save(state.current_cfg)
-    log.info("Settings saved (%s)", "changed" if state.current_cfg != old_cfg else "unchanged")
+    logsetup.set_extended(state.current_cfg.debug_extended_logging)
+    if state.current_cfg != old_cfg:
+        log.info("Settings saved: %s", logsetup.changed_settings(old_cfg, state.current_cfg))
+    else:
+        log.info("Settings saved (unchanged)")
     return state.current_cfg != old_cfg
 
 

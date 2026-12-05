@@ -195,6 +195,10 @@ def caption(
             raise Furrence2Error(str(exc)) from exc
     if "error" in reply:
         raise Furrence2Error(f"Furrence2 failed on this image: {reply['error']}")
+    log.debug(
+        "Furrence2 caption: %d of %d tags used, length %s, %s prompt tokens, %.1fs, %d chars",
+        reply["tags_used"], len(tags), reply["length"], reply["prompt_tokens"], reply["seconds"], len(reply["caption"]),
+    )
     return Furrence2Result(
         caption=reply["caption"], prompt_tokens=reply["prompt_tokens"], tags_used=reply["tags_used"],
         length=reply["length"], seconds=reply["seconds"],

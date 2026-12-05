@@ -62,6 +62,19 @@ class LlamaBackend(Backend):
         _, _, error = resolve_selection(cfg)
         return error
 
+    def describe_settings(self, cfg: AppConfig) -> str:
+        if cfg.server_mode == "external":
+            server = f"external {cfg.external_url}"
+        else:
+            server = (f"managed port {cfg.server_port}, model={cfg.model_name or '(none)'}, "
+                      f"mmproj={cfg.mmproj_name or '(auto)'}, n_gpu_layers={cfg.n_gpu_layers}, "
+                      f"context_size={cfg.context_size}, extra_args={cfg.extra_server_args!r}")
+        resize = (f"resize to {cfg.resize_target_mp}MP" + (f" snap {cfg.snap_multiple}" if cfg.snap_enabled else "")
+                  if cfg.resize_enabled else "no resize")
+        penalty = cfg.repeat_penalty if cfg.repeat_penalty_on else "off"
+        return (f"{server}, temperature={cfg.temperature}, top_p={cfg.top_p}, max_tokens={cfg.max_tokens}, "
+                f"repeat_penalty={penalty}, timeout={cfg.request_timeout}s, {resize}")
+
     def default_variant_value(self, cfg: AppConfig) -> str:
         return cfg.prompt_template
 

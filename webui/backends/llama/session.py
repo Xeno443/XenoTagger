@@ -14,7 +14,7 @@ from core.config import AppConfig
 
 from .client import ClientError, LlamaClient
 from .models import resolve_selection
-from .server import MANAGED_HOST, ServerError, is_healthy, resolve_server
+from .server import MANAGED_HOST, ServerError, is_healthy, log_server_info, resolve_server
 
 log = logging.getLogger(__name__)
 
@@ -122,6 +122,7 @@ def get_client(cfg: AppConfig) -> LlamaClient:
         stop_managed()
         log.debug("get_client(): resolving server (mode=%s)", cfg.server_mode)
         base_url, managed = resolve_server(cfg, model_path, mmproj_path)
+        log_server_info(base_url)
         _session["managed"] = managed
         _session["client"] = LlamaClient(base_url, timeout=cfg.request_timeout)
         _session["base_url"] = base_url

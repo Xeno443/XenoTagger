@@ -156,6 +156,12 @@ class Backend:
         loading (an external llama-server is only asked then)."""
         return ""
 
+    def describe_settings(self, cfg: AppConfig) -> str:
+        """One line of the settings this backend runs with, for the log
+        at pipeline start ("key=value, ..."). Variants are logged by the
+        pipeline, not here."""
+        return ""
+
     def default_variant_value(self, cfg: AppConfig) -> str:
         """The setting of the variant a captioner with variant_label gets
         when the pipeline config has none for it yet (llama: the configured

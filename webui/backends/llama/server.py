@@ -86,6 +86,48 @@ def get_loaded_model_name(base_url: str, timeout: float = 1.5) -> Optional[str]:
         return None
 
 
+# base_url -> the /props answer read by log_server_info() (the client's
+# context-use lines need n_ctx).
+_props: dict[str, dict] = {}
+
+# Words in a chat template that mean the model can reason before it
+# answers (llama-server then sends that reasoning as reasoning_content).
+_THINKING_MARKERS = ("enable_thinking", "<think>", "reasoning_content", "thinking")
+
+
+def log_server_info(base_url: str) -> None:
+    """Reads /props once (after a start, or on first use of an external
+    server) and logs what matters for captioning: the model, the context a
+    request gets (n_ctx, per slot - --parallel 1 means all of it), vision
+    support and whether the chat template can think."""
+    try:
+        resp = requests.get(f"{base_url}/props", timeout=3)
+        props = resp.json() if resp.status_code == 200 else {}
+    except (requests.RequestException, ValueError) as exc:
+        log.info("llama-server at %s: /props unavailable (%s)", base_url, exc)
+        return
+    _props[base_url] = props
+    gen = props.get("default_generation_settings") or {}
+    template = props.get("chat_template") or ""
+    thinks = any(marker in template.lower() for marker in _THINKING_MARKERS)
+    log.info(
+        "llama-server at %s: model %s, context %s tokens per request, vision %s, build %s, "
+        "chat template %s",
+        base_url, Path(props.get("model_path") or "?").name, gen.get("n_ctx", "?"),
+        (props.get("modalities") or {}).get("vision", "?"), props.get("build_info", "?"),
+        "mentions thinking (the model may reason before answering - that uses tokens too)" if thinks
+        else "shows no sign of thinking",
+    )
+    log.debug("llama-server chat_template_caps: %s", props.get("chat_template_caps"))
+    log.debug("llama-server default generation settings: %s", gen.get("params", gen))
+    log.debug("llama-server chat template (%d chars):\n%s", len(template), template)
+
+
+def context_size(base_url: str) -> Optional[int]:
+    """n_ctx from the last log_server_info() of this server, if known."""
+    return ((_props.get(base_url) or {}).get("default_generation_settings") or {}).get("n_ctx")
+
+
 class ManagedServer:
     """A llama-server process we started and are responsible for stopping."""
 

@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, Union
@@ -178,6 +179,7 @@ def classify(image: Union[str, Path, bytes], cfg: AppConfig) -> HydraResult:
     if model is None:
         raise HydraError("Hydra isn't loaded - start the pipeline (Settings -> Pipeline).")
 
+    start = time.monotonic()
     try:
         import torch
 
@@ -202,8 +204,15 @@ def classify(image: Union[str, Path, bytes], cfg: AppConfig) -> HydraResult:
         log.warning("hydra_classifier.classify(): failed: %s", exc)
         raise HydraError(f"Hydra classification failed: {exc}") from exc
 
+    found = len(tags)
     if cfg.hydra_max_tags > 0 and len(tags) > cfg.hydra_max_tags:
         tags = dict(list(tags.items())[: cfg.hydra_max_tags])
+    if log.isEnabledFor(logging.DEBUG):
+        log.debug(
+            "Hydra: %d tags (%d before max_tags) in %.2fs on %s: %s", len(tags), found,
+            time.monotonic() - start, _device,
+            ", ".join(f"{name} {float(conf):.2f}" for name, conf in tags.items()),
+        )
 
     tag_text = ", ".join(label.replace("_", " ") for label in tags)
     return HydraResult(tags=tags, tag_text=tag_text)

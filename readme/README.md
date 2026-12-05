@@ -48,7 +48,7 @@ automatically every two seconds.
 | [Hydra](tab-settings-hydra.md) | Hydra tag classifier install, load state, and tagging behavior. |
 | [Image resizing](tab-settings-image-resizing.md) | Downscaling images before they are sent to the vision model. |
 | [Captioning defaults](tab-settings-captioning-defaults.md) | Default trigger word and overwrite behavior for new captioning jobs. |
-| [Debug](tab-settings-debug.md) | Enables the Debuglog tab. |
+| [Debug](tab-settings-debug.md) | Extended logging, and enables the Debuglog tab. |
 
 ## Related references
 

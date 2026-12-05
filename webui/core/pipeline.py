@@ -35,6 +35,7 @@ from __future__ import annotations
 import logging
 import re
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Iterator, Optional
@@ -285,7 +286,27 @@ def start_pipeline(cfg: AppConfig, backends: Iterable[Backend]) -> Iterator[Prog
     final = "Pipeline started: " + ", ".join(b.label for b in plan.backends) + "."
     _set("started", plan, final)
     log.info(final)
+    _log_plan(plan)
     yield Progress(final, done=True)
+
+
+def _log_plan(plan: Plan) -> None:
+    """What the started pipeline runs with - every caption until the next
+    start uses exactly this (Plan.cfg)."""
+    cfg = plan.cfg
+    for b in plan.backends:
+        log.info("  %s: model %s; %s", b.label, plan.models.get(b.id) or "?", b.describe_settings(cfg) or "-")
+    for step in plan.steps:
+        variant = " ".join(step.variant.split())
+        log.info("  step %s%s%s", step.piece, " (uses tags)" if step.uses_tags else "",
+                 f": {variant[:100]}{'...' if len(variant) > 100 else ''}" if variant else "")
+        if len(variant) > 100:
+            log.debug("  step %s full %s: %s", step.piece, step.backend.variant_label.lower(), step.variant)
+    log.info(
+        "  output: trigger %s (%r), tags %s, separator %r, %s",
+        "on" if cfg.pipeline_trigger_on else "off", cfg.trigger_word, cfg.pipeline_tags_mode,
+        cfg.pipeline_tag_separator, cfg.pipeline_tag_style,
+    )
 
 
 def _model_name(backend: Backend, cfg: AppConfig) -> str:
@@ -346,10 +367,26 @@ class ImageResult:
     interrupted: bool = False
     outputs: dict[str, CaptionOutput] = field(default_factory=dict)  # new caption pieces' details
     made: dict[str, str] = field(default_factory=dict)  # new pieces: when each was made (xtag.made_stamp)
+    seconds: dict[str, float] = field(default_factory=dict)  # every step that ran (also failed ones): its time
 
     @property
     def complete(self) -> bool:
         return not self.errors and not self.interrupted
+
+
+def timing_summary(result: ImageResult) -> str:
+    """'23.4s: hydra 0.4s, llama-short 12.1s (412 tokens, 34.0 tok/s)' -
+    for the callers' log lines. "" when nothing ran."""
+    if not result.seconds:
+        return ""
+    parts = []
+    for piece, seconds in result.seconds.items():
+        out = result.outputs.get(piece)
+        extra = ""
+        if out is not None and out.tokens:
+            extra = f" ({out.tokens} tokens" + (f", {out.tokens_per_second:.1f} tok/s)" if out.tokens_per_second else ")")
+        parts.append(f"{piece} {seconds:.1f}s{extra}")
+    return f"{sum(result.seconds.values()):.1f}s: " + ", ".join(parts)
 
 
 def caption_pieces(
@@ -367,6 +404,9 @@ def caption_pieces(
     BackendError."""
     cfg = plan.cfg
     result = ImageResult(pieces=dict(existing or {}))
+    name = "upload" if isinstance(image, bytes) else Path(image).name
+    if reused := [s.piece for s in plan.steps if s.piece in result.pieces]:
+        log.debug("%s: reusing %s", name, ", ".join(reused))
 
     def stopping() -> bool:
         if should_stop is not None and should_stop():
@@ -380,14 +420,17 @@ def caption_pieces(
         elif not stopping():
             if on_stage:
                 on_stage(step.label)
+            start = time.monotonic()
             try:
                 tags = step.backend.tag(cfg, image)
                 result.pieces[step.piece] = tags_to_text([t.name for t in tags])
                 result.new.append(step.piece)
                 result.made[step.piece] = xtag.made_stamp()
+                log.debug("%s: %s made %d tags", name, step.label, len(tags))
             except BackendError as exc:
-                log.warning("%s failed: %s", step.label, exc)
+                log.warning("%s: %s failed: %s", name, step.label, exc)
                 result.errors.append(f"{step.label}: {exc}")
+            result.seconds[step.piece] = time.monotonic() - start
 
     for step in plan.captioners:
         if step.piece in result.pieces:
@@ -395,26 +438,33 @@ def caption_pieces(
         if stopping():
             break
         if step.uses_tags and tags is None:
+            log.warning("%s: %s skipped - it needs tags and the tagger failed", name, step.label)
             result.errors.append(f"{step.label}: skipped - it needs tags and the tagger failed.")
             continue
         if on_stage:
             on_stage(step.label)
+        start = time.monotonic()
         try:
             out = step.backend.caption(cfg, image, variant=step.variant, tags=tags, should_stop=should_stop)
         except Interrupted:
+            log.info("%s: interrupted during %s after %.1fs", name, step.label, time.monotonic() - start)
             result.interrupted = True
             break
         except BackendError as exc:
-            log.warning("%s failed: %s", step.label, exc)
+            log.warning("%s: %s failed: %s", name, step.label, exc)
             result.errors.append(f"{step.label}: {exc}")
+            result.seconds[step.piece] = time.monotonic() - start
             continue
+        result.seconds[step.piece] = time.monotonic() - start
+        log.debug("%s: %s done in %.1fs (%s), %d chars", name, step.label, result.seconds[step.piece],
+                  out.note or "-", len(out.text))
         # A cut-off or empty caption is never kept as a piece - the next
         # run would reuse it instead of trying again.
         if out.truncated:
             # The end of what it wrote tells a loop (the same phrase over
             # and over) from a caption that's simply too long.
             tail = " ".join(out.text.split())[-CUT_OFF_TAIL:]
-            log.warning("%s cut off, it ended with: ...%s", step.label, tail)
+            log.warning("%s: %s cut off (%s), it ended with: ...%s", name, step.label, out.note, tail)
             result.errors.append(
                 f"{step.label}: cut off ({out.note}). It ended with: \"...{tail}\" - if that repeats "
                 f"itself, the model looped (try Repetition penalty or a higher Temperature on the "
@@ -422,6 +472,7 @@ def caption_pieces(
             )
             continue
         if not out.text.strip():
+            log.warning("%s: %s returned an empty caption (%s)", name, step.label, out.note)
             result.errors.append(f"{step.label}: returned an empty caption.")
             continue
         result.pieces[step.piece] = out.text.strip()
@@ -567,8 +618,11 @@ def process_file(
             log.warning("Skipping %s: %s", image_path.name, exc)
             return FileResult("failed", ImageResult({}, errors=[str(exc)]))
         if doc is None and txt_path.exists():
+            log.debug("%s: skipped - has a caption made outside the pipeline", image_path.name)
             return FileResult("skipped", ImageResult({}), reason="has a caption made outside the pipeline")
     doc = doc or xtag.CaptionDoc()
+    log.debug("%s: mode %s, json pieces: %s, trigger in json: %r", image_path.name, mode,
+              ", ".join(doc.pieces) or "none", doc.trigger)
 
     reuse = doc.texts()
     if mode == "redo":
@@ -577,9 +631,11 @@ def process_file(
         doc.trigger = None
     elif (doc.trigger is not None and all(p in doc.pieces for p in plan.piece_ids)
           and txt_path.exists()):
+        log.debug("%s: skipped - already captioned", image_path.name)
         return FileResult("skipped", ImageResult(reuse), reason="already captioned")
     if doc.trigger is None:
         doc.trigger = (cfg.trigger_word if trigger_word is None else trigger_word).strip()
+        log.debug("%s: trigger set to %r", image_path.name, doc.trigger)
 
     result = caption_pieces(plan, image_path, reuse, should_stop, on_stage)
     for piece in result.new:
@@ -597,11 +653,14 @@ def process_file(
     if result.interrupted:
         if mode == "missing" and result.new:
             xtag.write(image_path, doc)
+        log.debug("%s: interrupted - json %s", image_path.name,
+                  "written with the pieces made so far" if mode == "missing" and result.new else "left as it was")
         return FileResult("interrupted", result)
 
     doc.issue = ""
     xtag.write(image_path, doc)
     text = render_doc(cfg, plan.registry, doc.texts(), doc.trigger)
     txt_path.write_text(text, encoding="utf-8")
-    log.info("Captioned %s (%s)", image_path.name, ", ".join(result.new) or "re-rendered")
+    # The callers (Batch, Review's Recaption) log the result at INFO.
+    log.debug("%s: wrote %s (%s)", image_path.name, txt_path.name, ", ".join(result.new) or "re-rendered")
     return FileResult("done", result, text=text)

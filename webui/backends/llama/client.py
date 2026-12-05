@@ -15,8 +15,12 @@ would fix it" - it can equally mean the prompt (a large image can burn
 thousands of tokens depending on the vision encoder) left no room at all.
 Distinguish by comparing completion_tokens against the requested
 max_tokens (if generation stopped short of what was asked for, the
-context was the real ceiling, not the token limit) - see app.py's
-run_single_ui for the actual diagnosis logic shown to the user.
+context was the real ceiling, not the token limit) - caption() logs
+which one it was, with the context size from server.log_server_info().
+
+A thinking model's reasoning (delta.reasoning_content) is collected only
+for the log: a warning when there's reasoning but no caption text,
+the reasoning's end with extended logging. It never becomes caption text.
 
 _resize_for_target_mp() is why an oversized source image doesn't
 necessarily crash the request-shaping budget above: when resize_enabled,
@@ -53,9 +57,14 @@ from PIL import Image
 
 from core.backend import BackendError, Interrupted
 
+from .server import context_size
+
 log = logging.getLogger(__name__)
 
 DEFAULT_TIMEOUT = 300
+# How much of a thinking model's reasoning extended logging writes per
+# caption (the end of it - characters).
+REASONING_LOG_CHARS = 1500
 
 
 class ClientError(BackendError):
@@ -209,11 +218,11 @@ class LlamaClient:
             snap_enabled=snap_enabled,
             snap_multiple=snap_multiple,
         )
-        if resize_note:
-            log.info("caption(): resized %s: %s", image_desc, resize_note)
         log.debug(
-            "caption(): POST %s/v1/chat/completions image=%s prompt_len=%d temp=%s top_p=%s max_tokens=%s",
-            self.base_url, image_desc, len(prompt), temperature, top_p, max_tokens,
+            "caption(): POST %s/v1/chat/completions image=%s (%s, %d KB sent) temperature=%s top_p=%s "
+            "max_tokens=%s repeat_penalty=%s\nprompt: %s",
+            self.base_url, image_desc, resize_note or "not resized", len(data_url) * 3 // 4 // 1024,
+            temperature, top_p, max_tokens, repeat_penalty if repeat_penalty is not None else "off", prompt,
         )
         payload = {
             "messages": [
@@ -250,7 +259,12 @@ class LlamaClient:
         # Text arrives as choices[0].delta.content pieces; finish_reason in
         # the last content chunk; usage (include_usage) and llama.cpp's own
         # timings in the final chunks.
+        # A thinking model's reasoning arrives as delta.reasoning_content
+        # (llama-server's default reasoning format) - not part of the
+        # caption, only collected for the log.
         parts: list[str] = []
+        reasoning: list[str] = []
+        first_token_s: Optional[float] = None
         finish_reason = "stop"
         usage: dict = {}
         timings: dict = {}
@@ -276,8 +290,13 @@ class LlamaClient:
                     if "error" in chunk:
                         raise ClientError(f"llama-server error: {chunk['error']}")
                     for choice in chunk.get("choices") or []:
-                        if piece := (choice.get("delta") or {}).get("content"):
+                        delta = choice.get("delta") or {}
+                        if piece := delta.get("content"):
                             parts.append(piece)
+                        if thought := delta.get("reasoning_content"):
+                            reasoning.append(thought)
+                        if first_token_s is None and (piece or thought):
+                            first_token_s = time.monotonic() - start
                         if choice.get("finish_reason"):
                             finish_reason = choice["finish_reason"]
                     usage = chunk.get("usage") or usage
@@ -290,24 +309,49 @@ class LlamaClient:
                 raise ClientError(f"Unexpected response from llama-server: {exc}") from exc
         elapsed = time.monotonic() - start
         completion_tokens = usage.get("completion_tokens", 0)
+        prompt_tokens = usage.get("prompt_tokens", 0)
+        content = "".join(parts).strip()
+        thought = "".join(reasoning).strip()
+        n_ctx = context_size(self.base_url)
+        context_note = f"prompt {prompt_tokens} + answer {completion_tokens} of {n_ctx or '?'} context tokens"
 
-        if finish_reason == "length":
+        log.debug(
+            "caption(): finish=%s in %.1fs (first token after %s), %s, %s tok/s; %d chars of caption, "
+            "%d chars of reasoning; timings: %s",
+            finish_reason, elapsed, f"{first_token_s:.1f}s" if first_token_s is not None else "never",
+            context_note, timings.get("predicted_per_second"), len(content), len(thought), timings,
+        )
+        if thought:
+            log.debug("caption(): reasoning_content (%d chars, last %d shown): ...%s",
+                      len(thought), min(len(thought), REASONING_LOG_CHARS), thought[-REASONING_LOG_CHARS:])
+
+        if thought and not content:
+            # The Gemma 4 case: every token went into thinking, the answer
+            # is empty (and cut off when it hit the limit).
             log.warning(
-                "caption(): truncated at %d tokens (max_tokens=%s) after %.1fs - "
-                "a loop or a too-long caption (the pipeline logs how it ended)",
-                completion_tokens, max_tokens, elapsed,
+                "caption(): no caption text - %s (%d chars of reasoning_content, %s). "
+                "Its reasoning ended with: ...%s",
+                "the model was cut off while still thinking" if finish_reason == "length"
+                else "the model only thought and never answered",
+                len(thought), context_note, " ".join(thought.split())[-200:],
             )
-        else:
-            log.debug(
-                "caption(): finished in %.1fs, %d completion tokens, %s tok/s",
-                elapsed, completion_tokens, timings.get("predicted_per_second"),
+        elif finish_reason == "length":
+            # llama-server stops at the context's end even below max_tokens.
+            limit = (f"the context was full ({context_note})" if completion_tokens < max_tokens
+                     else f"max_tokens={max_tokens} reached ({context_note})")
+            log.warning(
+                "caption(): cut off after %.1fs - %s%s. A loop or a too-long caption (the pipeline logs "
+                "how it ended)",
+                elapsed, limit, f", {len(thought)} chars of it were reasoning" if thought else "",
             )
+        elif thought:
+            log.debug("caption(): the model thought before answering (%d chars of reasoning_content)", len(thought))
 
         return CaptionResult(
-            content="".join(parts).strip(),
+            content=content,
             finish_reason=finish_reason,
             completion_tokens=completion_tokens,
-            prompt_tokens=usage.get("prompt_tokens", 0),
+            prompt_tokens=prompt_tokens,
             elapsed_s=elapsed,
             tokens_per_second=timings.get("predicted_per_second"),
             resize_note=resize_note,

@@ -6,13 +6,14 @@ this tab appear.
 
 ![Debuglog tab overview](images/debuglog-overview.png)
 
-## Python debug log
+## App log
 
-![Python debug log box](images/debuglog-python.png)
+![App log box](images/debuglog-python.png)
 
-The application's own internal log, newest entries at the top. Also
-written continuously to a log file on disk regardless of whether this
-tab is open.
+The application's own log, newest entries at the top - the same lines
+as `webui\logs\app.log`, which is written whether or not this tab is on.
+How much detail it has: **Extended logging** in
+[Settings – Debug](tab-settings-debug.md).
 
 ## llama-server output
 
