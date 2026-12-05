@@ -83,10 +83,15 @@ settings stay on its own Settings sub-tab.
   every captioner that uses them, exactly as Hydra's own settings filter
   them. See [Settings - Hydra](tab-settings-hydra.md).
 - **llama-server** (captioner) - a vision model. Its **variants** are
-  named prompts: each checked variant writes its own caption, so one
-  image can get a long, a medium and a short caption. A prompt containing
-  `{tags}` gets Hydra's tags put in at that spot, which needs Hydra set to
-  Run. **Add variant** adds a row, **Remove** deletes one. See
+  named prompts: each variant with **Enable** checked writes its own
+  caption, so one image can get a long, a medium and a short caption.
+  **Use tags** gives the prompt Hydra's tags (it needs Hydra set to Run,
+  otherwise it's greyed out). The tags go where the prompt says `{tags}`;
+  checking **Use tags** on a prompt without it puts this sentence in front
+  of the prompt: `Reference tags for this image, predicted automatically
+  and possibly wrong: {tags}.` Unchecking removes that sentence again. If
+  you wrote `{tags}` into your own wording, edit the prompt to remove it.
+  **Add variant** adds a row, **Remove** deletes one. See
   [Settings - Llama](tab-settings-llama.md).
 - **Furrence2** (captioner) - writes one caption from the image and
   Hydra's tags, so it needs Hydra. Its caption length is on its own

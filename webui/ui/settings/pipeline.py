@@ -46,13 +46,35 @@ _SAMPLE_CAPTIONS = [
 ]
 
 
+# What "Use tags" puts in front of a prompt without {tags} - the wording
+# readme/tab-settings-pipeline.md's examples found to work (tags first).
+_TAGS_SENTENCE = "Reference tags for this image, predicted automatically and possibly wrong: {tags}."
+
+
+def _toggle_tags(checked: bool, prompt: str) -> tuple[str, bool]:
+    """(prompt, box value) after a click on "Use tags". The box only
+    mirrors whether the prompt has {tags}: checking puts _TAGS_SENTENCE in
+    front, unchecking removes it again - but {tags} in the user's own
+    wording is left alone (cutting it out would break their sentence)."""
+    prompt = prompt or ""
+    if checked:
+        if "{tags}" not in prompt:
+            prompt = f"{_TAGS_SENTENCE} {prompt}".strip()
+        return prompt, True
+    if _TAGS_SENTENCE in prompt:
+        prompt = prompt.replace(_TAGS_SENTENCE, "", 1).strip()
+    elif "{tags}" in prompt:
+        notify("This prompt uses {tags} in its own wording. Edit the prompt to remove it.", level="warning")
+    return prompt, "{tags}" in prompt
+
+
 def _what_it_does(b: Backend) -> str:
     if b.role == "tagger":
         return "Produces tags."
     if b.variant_label:
-        text = "Writes one caption per checked variant."
+        text = "Writes one caption per enabled variant."
         if b.takes_tags == "optional":
-            text += " A prompt containing {tags} gets the tagger's tags."
+            text += " Use tags adds the tagger's tags to the prompt ({tags} marks the spot)."
         return text
     return "Writes one caption." + (" Needs a tagger's tags." if b.takes_tags == "required" else "")
 
@@ -187,13 +209,21 @@ def _tick_ui():
     )
 
 
-def _variant_list(backend: Backend, cfg: AppConfig) -> tuple[gr.State, gr.State]:
+def _variant_list(
+    backend: Backend, cfg: AppConfig, tagger_runs: list[gr.Checkbox],
+) -> tuple[gr.State, gr.State]:
     """A backend's editable variant rows. gr.render re-runs only when
     `version` changes (add/remove/page load), not on every edit - edits
     write straight into the variants state, so typing never re-renders
-    (which would drop focus)."""
+    (which would drop focus).
+
+    For a backend with optional tags, each row also has "Use tags" (see
+    _toggle_tags): no setting of its own, it mirrors {tags} in the prompt
+    and is greyed out while no tagger is set to Run (tagger_runs, the
+    taggers' Run boxes on this page, unsaved state)."""
     variants = gr.State(pipeline.variants_for(cfg, backend))
     version = gr.State(0)
+    with_tags = backend.takes_tags == "optional"
 
     def _setter(i, key):
         def set_field(value, current):
@@ -211,17 +241,24 @@ def _variant_list(backend: Backend, cfg: AppConfig) -> tuple[gr.State, gr.State]
     # previous render's listeners assumes renders run one at a time) -
     # every field then had two, mismatched with the browser's fields:
     # edits never reached `variants` and one Remove removed two rows.
-    @gr.render(inputs=[variants], triggers=[version.change], concurrency_limit=1)
-    def _rows(current):
+    @gr.render(inputs=[variants, *tagger_runs], triggers=[version.change], concurrency_limit=1)
+    def _rows(current, *tagger_on):
+        tags_usable = any(tagger_on)
+        tag_boxes = []
         for i, v in enumerate(current):
             # Not equal_height: the field grows with its text, the rest
             # of the row stays one line high. interactive=True explicitly:
             # rendered components don't get Gradio's "is an event input"
             # default, so any with a value came out read-only.
             with gr.Row():
-                on = gr.Checkbox(
-                    value=v["on"], show_label=False, container=False, scale=0, min_width=30, interactive=True,
-                )
+                with gr.Column(scale=0, min_width=110):
+                    on = gr.Checkbox(value=v["on"], label="Enable", container=False, interactive=True)
+                    if with_tags:
+                        tags = gr.Checkbox(
+                            value="{tags}" in v["value"], label="Use tags", container=False,
+                            interactive=tags_usable,
+                        )
+                        tag_boxes.append(tags)
                 name = gr.Textbox(
                     value=v["name"], placeholder="Name", show_label=False, container=False,
                     scale=1, min_width=120, interactive=True,
@@ -239,6 +276,17 @@ def _variant_list(backend: Backend, cfg: AppConfig) -> tuple[gr.State, gr.State]
             name.change(_setter(i, "name"), [name, variants], [variants])
             value.change(_setter(i, "value"), [value, variants], [variants])
             remove.click(_remover(i), [variants], [variants, version])
+            if with_tags:
+                # .input on the box: a user click only, so the value set
+                # below (prompt edited -> box follows) never loops back.
+                tags.input(_toggle_tags, [tags, value], [value, tags])
+                value.change(lambda text: "{tags}" in (text or ""), [value], [tags])
+        for run in tagger_runs if tag_boxes else []:
+            # Attached per render, replaced by the next one like the rest.
+            run.change(
+                lambda *on: [gr.update(interactive=any(on))] * len(tag_boxes),
+                tagger_runs, tag_boxes,
+            )
 
     add = gr.Button("Add variant", size="sm")
     add.click(
@@ -274,7 +322,9 @@ def build(ctx: BuildContext):
                     label="Run", value=b.id in cfg.pipeline_run, interactive=b.id not in snap.unavailable,
                 ))
                 if b in _VARIANT_BACKENDS:
-                    variants, version = _variant_list(b, cfg)
+                    # Taggers come first in the registry, so their Run boxes exist by now.
+                    tagger_runs = [r for t, r in zip(BACKENDS, runs) if t.role == "tagger"]
+                    variants, version = _variant_list(b, cfg, tagger_runs)
                     variant_states.append(variants)
                     versions.append(version)
 
