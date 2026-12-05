@@ -58,8 +58,16 @@ def setup_logging() -> None:
         if PY_LOG_PATH.exists():
             os.replace(PY_LOG_PATH, PREVIOUS_LOG_PATH)
     except OSError:
-        pass  # opened elsewhere - mode="w" below just starts it over
-    file_handler = logging.FileHandler(PY_LOG_PATH, mode="w", encoding="utf-8")
+        pass  # opened elsewhere - started over below
+    try:
+        PY_LOG_PATH.write_text("", encoding="utf-8")
+    except OSError:
+        pass
+    # mode="a", not "w": demo.launch() runs uvicorn's logging.config.dictConfig,
+    # which closes every existing handler. A closed FileHandler reopens on
+    # the next record - except in mode "w", where it silently drops
+    # everything from then on (CPython issue #42378).
+    file_handler = logging.FileHandler(PY_LOG_PATH, mode="a", encoding="utf-8")
     file_handler.setFormatter(formatter)
     root.addHandler(file_handler)
 
