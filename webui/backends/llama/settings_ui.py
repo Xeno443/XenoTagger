@@ -225,8 +225,8 @@ def _llama_installed_text() -> str:
 def _llama_backend_dropdown_default() -> str:
     """Pre-selects the backend dropdown to whatever's actually installed,
     rather than always defaulting to LLAMA_DEFAULT_BACKEND - so a user who
-    already has, say, CUDA 12.4 installed sees that reflected instead of
-    the newest-by-default CUDA 13.3 sitting there looking unrelated to
+    already has, say, CUDA 12 installed sees that reflected instead of
+    the newest-by-default CUDA 13 sitting there looking unrelated to
     their "Reinstall" button."""
     info = llama_installed_info()
     if info and info.get("backend_id") in LLAMA_BACKENDS:

@@ -28,10 +28,13 @@ Shown above the install row: whether a backend is currently installed,
 and which one. On a fresh install this reads `Not installed yet.`
 
 - Backend dropdown - choose the llama.cpp build to install:
-  - **CUDA 13.3 (newest, most Nvidia GPUs)** - default selection.
-  - **CUDA 12.4 (older Nvidia GPUs/drivers)**
-  - **ROCm 7.14 (AMD GPUs)**
+  - **CUDA 13 (newest, most Nvidia GPUs)** - default selection.
+  - **CUDA 12 (older Nvidia GPUs/drivers)**
+  - **ROCm (AMD GPUs)**
   - **CPU only (no GPU)**
+
+  Each installs the newest llama.cpp build that has it, with the newest
+  minor version of that family (e.g. CUDA 13.5).
 - **Install llama.cpp** - downloads and installs the selected backend.
   Relabels to **Reinstall llama.cpp** once something is already
   installed; installing a different backend replaces the previous one

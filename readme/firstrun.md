@@ -29,9 +29,9 @@ Run `run.cmd`. On first launch:
 1. Open **Settings → [Llama](tab-settings-llama.md)**.
 2. Confirm **Server mode** is set to **Managed** (the default).
 3. In the backend dropdown, pick the build matching the GPU:
-   - **CUDA 13.3** - newest, most current Nvidia GPUs (default selection).
-   - **CUDA 12.4** - older Nvidia GPUs or drivers.
-   - **ROCm 7.14** - AMD GPUs.
+   - **CUDA 13** - newest, most current Nvidia GPUs (default selection).
+   - **CUDA 12** - older Nvidia GPUs or drivers.
+   - **ROCm** - AMD GPUs.
    - **CPU only** - no GPU, or GPU troubleshooting.
 4. Click **Install llama.cpp**. Progress is shown in the status row
    below the dropdown.

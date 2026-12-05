@@ -2,12 +2,18 @@
 from ggml-org/llama.cpp's GitHub releases - the in-app replacement for
 what used to be a hand-run, CUDA-13.3-only setup-tagger.cmd.
 
-llama.cpp ships nightly-numbered builds ("b10656", "b10700", ...) rather
-than semver releases, and there's no stable "latest" pointer asset to
-fetch - the newest build is simply whichever release GitHub's releases
-list returns first (newest-first by creation date), so resolve_latest_
-build_tag() queries that live instead of hardcoding a build number that
-would only get staler over time.
+llama.cpp ships nightly-numbered builds ("b10656", "b10700", ...) with
+no stable "latest" pointer asset, so plan_install() asks GitHub live for
+the newest releases (newest-first by creation date) and takes the first
+that actually has the chosen backend's zip(s). That skips releases
+without binaries (semver ones like "v1.1.1" carry only a text file) and a
+build whose Windows assets are still uploading.
+
+Backends are picked by family, not exact version: upstream bumps the
+CUDA/ROCm version in the asset names now and then (cuda-13.3 became
+cuda-13.5, rocm-7.14 became rocm-10.0), so each BackendDef's stub_regex
+matches any version of its family and the highest one in the release
+wins. The cudart zip must carry the same stub as the main zip.
 
 Reuses core.downloads' DownloadItem/download_one for the actual byte
 transfer - a llama.cpp release zip is just as much a (url, dest_path,
@@ -29,6 +35,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import shutil
 import tempfile
 import zipfile
@@ -57,21 +64,33 @@ class InstallError(RuntimeError):
 @dataclass
 class BackendDef:
     label: str
-    asset_stub: str  # matches "llama-<tag>-bin-win-<asset_stub>-x64.zip"
-    cudart_stub: Optional[str] = None  # matches "cudart-llama-bin-win-<cudart_stub>-x64.zip"
+    # Matches <stub> in "llama-<tag>-bin-win-<stub>-x64.zip"; of several
+    # matches the highest version (the numbers in the stub) wins.
+    stub_regex: str
+    # Also needs "cudart-llama-bin-win-<same stub>-x64.zip".
+    cudart: bool = False
 
 
 # Dict order is display order; callers use this directly for a dropdown's
-# choices. "cuda-13.3" is the default selection shown in the UI/CLI - not
+# choices. "cuda-13" is the default selection shown in the UI/CLI - not
 # an auto-detected guess, just the newest/most broadly applicable choice.
 BACKENDS: dict[str, BackendDef] = {
-    "cuda-13.3": BackendDef("CUDA 13.3 (newest, most Nvidia GPUs)", "cuda-13.3", cudart_stub="cuda-13.3"),
-    "cuda-12.4": BackendDef("CUDA 12.4 (older Nvidia GPUs/drivers)", "cuda-12.4", cudart_stub="cuda-12.4"),
-    "rocm-7.14": BackendDef("ROCm 7.14 (AMD GPUs)", "rocm-7.14"),
-    "cpu": BackendDef("CPU only (no GPU)", "cpu"),
+    "cuda-13": BackendDef("CUDA 13 (newest, most Nvidia GPUs)", r"cuda-13(?:\.\d+)*", cudart=True),
+    "cuda-12": BackendDef("CUDA 12 (older Nvidia GPUs/drivers)", r"cuda-12(?:\.\d+)*", cudart=True),
+    "rocm": BackendDef("ROCm (AMD GPUs)", r"rocm-\d+(?:\.\d+)*"),
+    "cpu": BackendDef("CPU only (no GPU)", r"cpu"),
 }
 
-DEFAULT_BACKEND = "cuda-13.3"
+DEFAULT_BACKEND = "cuda-13"
+
+# Ids written into install markers before backends were picked by family.
+_LEGACY_IDS = {"cuda-13.3": "cuda-13", "cuda-12.4": "cuda-12", "rocm-7.14": "rocm"}
+
+# How many of the newest releases plan_install() looks through (GitHub's
+# per_page maximum). Deep on purpose: if upstream drops a family (say CUDA
+# 13 once 14 is out), its option keeps installing the last build that had
+# it for months instead of failing right away.
+RELEASES_TO_CHECK = 100
 
 
 @dataclass
@@ -96,50 +115,60 @@ class InstallPlan:
         return total
 
 
-def resolve_latest_build_tag() -> str:
-    resp = requests.get(f"{GITHUB_API}/releases", params={"per_page": 1}, timeout=REQUEST_TIMEOUT)
+def _asset(raw: dict) -> InstallAsset:
+    return InstallAsset(url=raw["browser_download_url"], filename=raw["name"], size_bytes=raw["size"])
+
+
+def _plan_from_release(backend_id: str, release: dict) -> Optional[InstallPlan]:
+    """The plan for this release, or None if it lacks the backend's zip(s)."""
+    backend = BACKENDS[backend_id]
+    tag = release.get("tag_name", "")
+    assets_by_name = {a["name"]: a for a in release.get("assets", [])}
+    main_re = re.compile(
+        rf"llama-{re.escape(tag)}-bin-win-(?P<stub>{backend.stub_regex})-x64\.zip"
+    )
+    candidates = []
+    for name, raw in assets_by_name.items():
+        m = main_re.fullmatch(name)
+        if m is None:
+            continue
+        stub = m.group("stub")
+        cudart_raw = assets_by_name.get(f"cudart-llama-bin-win-{stub}-x64.zip")
+        if backend.cudart and cudart_raw is None:
+            continue
+        version = tuple(int(n) for n in re.findall(r"\d+", stub))
+        candidates.append((version, raw, cudart_raw if backend.cudart else None))
+    if not candidates:
+        return None
+    _, main_raw, cudart_raw = max(candidates, key=lambda c: c[0])
+    return InstallPlan(
+        backend_id=backend_id, build_tag=tag, main_asset=_asset(main_raw),
+        cudart_asset=_asset(cudart_raw) if cudart_raw else None,
+    )
+
+
+def plan_install(backend_id: str) -> InstallPlan:
+    if backend_id not in BACKENDS:
+        raise InstallError(f"Unknown backend: {backend_id}")
+
+    resp = requests.get(
+        f"{GITHUB_API}/releases", params={"per_page": RELEASES_TO_CHECK}, timeout=REQUEST_TIMEOUT,
+    )
     resp.raise_for_status()
     releases = resp.json()
     if not releases:
         raise InstallError("GitHub returned no llama.cpp releases.")
-    tag = releases[0]["tag_name"]
-    log.info("Latest llama.cpp build: %s", tag)
-    return tag
-
-
-def plan_install(backend_id: str) -> InstallPlan:
-    backend = BACKENDS.get(backend_id)
-    if backend is None:
-        raise InstallError(f"Unknown backend: {backend_id}")
-
-    build_tag = resolve_latest_build_tag()
-    resp = requests.get(f"{GITHUB_API}/releases/tags/{build_tag}", timeout=REQUEST_TIMEOUT)
-    resp.raise_for_status()
-    assets_by_name = {a["name"]: a for a in resp.json().get("assets", [])}
-
-    main_name = f"llama-{build_tag}-bin-win-{backend.asset_stub}-x64.zip"
-    main_raw = assets_by_name.get(main_name)
-    if main_raw is None:
-        raise InstallError(
-            f"Expected asset \"{main_name}\" not found in llama.cpp release {build_tag} - "
-            f"the release layout may have changed upstream."
-        )
-    main_asset = InstallAsset(url=main_raw["browser_download_url"], filename=main_name, size_bytes=main_raw["size"])
-
-    cudart_asset = None
-    if backend.cudart_stub:
-        cudart_name = f"cudart-llama-bin-win-{backend.cudart_stub}-x64.zip"
-        cudart_raw = assets_by_name.get(cudart_name)
-        if cudart_raw is None:
-            raise InstallError(
-                f"Expected asset \"{cudart_name}\" not found in llama.cpp release {build_tag} - "
-                f"the release layout may have changed upstream."
-            )
-        cudart_asset = InstallAsset(
-            url=cudart_raw["browser_download_url"], filename=cudart_name, size_bytes=cudart_raw["size"]
-        )
-
-    return InstallPlan(backend_id=backend_id, build_tag=build_tag, main_asset=main_asset, cudart_asset=cudart_asset)
+    for release in releases:
+        if release.get("draft"):
+            continue
+        plan = _plan_from_release(backend_id, release)
+        if plan is not None:
+            log.info("llama.cpp build %s: %s", plan.build_tag, plan.main_asset.filename)
+            return plan
+    raise InstallError(
+        f"None of the newest {len(releases)} llama.cpp releases has a Windows "
+        f"{BACKENDS[backend_id].label} build - the release layout may have changed upstream."
+    )
 
 
 def install(
@@ -207,7 +236,10 @@ def installed_info() -> Optional[dict]:
     if not marker_path.exists():
         return None
     try:
-        return json.loads(marker_path.read_text(encoding="utf-8"))
+        info = json.loads(marker_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         log.warning("Could not read %s: %s", marker_path, exc)
         return None
+    if info.get("backend_id") in _LEGACY_IDS:
+        info["backend_id"] = _LEGACY_IDS[info["backend_id"]]
+    return info
