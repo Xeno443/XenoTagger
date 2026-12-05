@@ -4,6 +4,9 @@ XenoTagger captions images for LoRA training datasets. Point it at a
 folder, and every image gets a caption file (`wolf.txt` next to
 `wolf.png`) that trainers like OneTrainer or kohya read.
 
+Throughout this manual, `wolf.png` stands for any image: its caption
+files are always named after the image itself.
+
 The captions come from a **pipeline** you put together:
 
 - **Hydra** (optional) - an e621 tagger that lists tags for the image.
