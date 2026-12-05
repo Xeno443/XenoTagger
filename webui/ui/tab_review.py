@@ -523,7 +523,7 @@ def build(ctx: BuildContext):
                 own = loaded.kind == "own"
                 boxes.append(gr.Textbox(
                     value=shown["texts"].get(review.OWN_BOX, ""),
-                    label="wolf.txt (own caption)" if own else "wolf.txt (read-only)",
+                    label="Caption file (own caption)" if own else "Caption file (read-only)",
                     lines=3, max_lines=20, interactive=own,
                 ))
                 keys.append(review.OWN_BOX)
@@ -555,7 +555,7 @@ def build(ctx: BuildContext):
                     h.after_recaption, after, late.view_outputs,
                 )
 
-        review_preview = gr.Textbox(label="wolf.txt (preview)", interactive=False, lines=2, visible=False)
+        review_preview = gr.Textbox(label="Caption file (preview)", interactive=False, lines=2, visible=False)
 
         with gr.Row(equal_height=True):
             # The buttons, or in their place the unsaved-changes bar.

@@ -237,7 +237,7 @@ def build(ctx: BuildContext):
                         box.blur(h.preview, [single_trigger, *boxes], [late.preview])
                     late.save_btn.click(h.save, [single_image, single_trigger, *boxes], late.result_outputs)
 
-                single_preview = gr.Textbox(label="wolf.txt (preview)", interactive=False, lines=2)
+                single_preview = gr.Textbox(label="Caption file (preview)", interactive=False, lines=2)
         # Confirmed live: a Row of exactly two plain gr.Column()s (no
         # CSS at all) aligns correctly with Row A above. So instead of
         # stacking Caption/Interrupt inside one shared Column (which
