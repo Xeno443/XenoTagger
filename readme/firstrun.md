@@ -88,8 +88,9 @@ buttons. More detail is in `webui\logs\app.log` and
 2. Click **Caption**. The line below the buttons shows which step runs.
 3. One box per piece appears - Hydra's tags, the caption - and the
    **Caption file (preview)** shows the finished caption file.
-4. Edit if you like, then **Save** to write `wolf.txt` and
-   `wolf.xtag.json` where you choose.
+4. Edit if you like, then **Save**: the dialog suggests `wolf.txt` for
+   `wolf.png`, you pick the folder (usually the image's own), and
+   `wolf.txt` and `wolf.xtag.json` are written there.
 
 If the caption is cut off, empty or takes forever, see the generation
 settings on [Settings – Llama](tab-settings-llama.md) - and keep **Let
