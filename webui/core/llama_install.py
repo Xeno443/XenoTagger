@@ -3,11 +3,12 @@ from ggml-org/llama.cpp's GitHub releases - the in-app replacement for
 what used to be a hand-run, CUDA-13.3-only setup-tagger.cmd.
 
 llama.cpp ships nightly-numbered builds ("b10656", "b10700", ...) rather
-than semver releases, and there's no stable "latest" pointer asset to
-fetch - the newest build is simply whichever release GitHub's releases
-list returns first (newest-first by creation date), so resolve_latest_
-build_tag() queries that live instead of hardcoding a build number that
-would only get staler over time.
+than semver releases. v0.8 installs one fixed build, PINNED_BUILD_TAG:
+newer releases renamed their CUDA/ROCm assets (cuda-13.3 is gone), so
+"the newest release" broke fresh installs, and newer builds switch a
+model's thinking mode on by default, which v0.8 can't turn off. b10723
+is the build v0.8 was developed and tested on, and still has all four
+asset names below. v0.9 picks releases by backend family instead.
 
 Reuses core.downloads' DownloadItem/download_one for the actual byte
 transfer - a llama.cpp release zip is just as much a (url, dest_path,
@@ -96,15 +97,7 @@ class InstallPlan:
         return total
 
 
-def resolve_latest_build_tag() -> str:
-    resp = requests.get(f"{GITHUB_API}/releases", params={"per_page": 1}, timeout=REQUEST_TIMEOUT)
-    resp.raise_for_status()
-    releases = resp.json()
-    if not releases:
-        raise InstallError("GitHub returned no llama.cpp releases.")
-    tag = releases[0]["tag_name"]
-    log.info("Latest llama.cpp build: %s", tag)
-    return tag
+PINNED_BUILD_TAG = "b10723"
 
 
 def plan_install(backend_id: str) -> InstallPlan:
@@ -112,7 +105,8 @@ def plan_install(backend_id: str) -> InstallPlan:
     if backend is None:
         raise InstallError(f"Unknown backend: {backend_id}")
 
-    build_tag = resolve_latest_build_tag()
+    build_tag = PINNED_BUILD_TAG
+    log.info("llama.cpp build: %s", build_tag)
     resp = requests.get(f"{GITHUB_API}/releases/tags/{build_tag}", timeout=REQUEST_TIMEOUT)
     resp.raise_for_status()
     assets_by_name = {a["name"]: a for a in resp.json().get("assets", [])}

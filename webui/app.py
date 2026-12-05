@@ -2362,7 +2362,7 @@ def _llama_install_start_ui(backend_id: str) -> str:
         _install_state.update(phase="planning", bytes_done=0, bytes_total=0)
         _install_thread = threading.Thread(target=_install_worker, args=(backend_id,), daemon=True)
         _install_thread.start()
-    return f"Installing {LLAMA_BACKENDS[backend_id].label} - resolving latest release..."
+    return f"Installing {LLAMA_BACKENDS[backend_id].label} - resolving the release..."
 
 
 def _install_abort_all() -> None:
@@ -2434,7 +2434,7 @@ def _llama_install_status_ui():
         status_html_update = gr.update(value="")
     else:
         if phase == "planning":
-            html = "<div>Resolving latest llama.cpp release...</div>"
+            html = "<div>Resolving the llama.cpp release...</div>"
         elif phase == "extracting":
             html = "<div>Extracting...</div>"
         else:
