@@ -105,10 +105,11 @@ the model think before answering** off.
 4. Click **Run batch**. The preview shows each image as it's done, the
    line below the buttons the progress and the time left.
 
-Each image gets a `wolf.xtag.json` and a `wolf.txt` next to it:
+Each image gets two files next to it, named after the image. For an
+image called `wolf.png`, for example:
 
 ```
-wolf.png
+wolf.png          <- your image
 wolf.txt          <- the caption file your trainer reads
 wolf.xtag.json    <- the pieces it's made from
 ```
