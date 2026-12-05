@@ -267,6 +267,47 @@
           "size_bytes": 927607136
         }
       ]
+    },
+    {
+      "folder_name": "Huihui-Qwen3.6-35B-A3B-abliterated-GGUF",
+      "name": "Huihui Qwen3.6 35B-A3B abliterated, MoE (huihui-ai)",
+      "description": "huihui-ai's own GGUF quantizations of their abliterated Qwen3.6 35B-A3B mixture-of-experts model - only ~3B parameters active per token, so it stays fast even when much of it is offloaded to the CPU on 8-16GB cards. The dense 27B sibling is the pick when caption accuracy matters more than speed. Plain K-quants only; Q2_K is listed (unlike for the 27B) because a MoE stays usable on 8GB cards with heavy offload.",
+      "source_org": "huihui-ai",
+      "source_url": "https://huggingface.co/huihui-ai/Huihui-Qwen3.6-35B-A3B-abliterated-MTP-GGUF",
+      "quants": [
+        {
+          "name": "Huihui-Qwen3.6-35B-A3B-abliterated-ggml-model-Q2_K",
+          "url": "https://huggingface.co/huihui-ai/Huihui-Qwen3.6-35B-A3B-abliterated-MTP-GGUF/resolve/main/Huihui-Qwen3.6-35B-A3B-abliterated-ggml-model-Q2_K.gguf",
+          "size_bytes": 13246129376
+        },
+        {
+          "name": "Huihui-Qwen3.6-35B-A3B-abliterated-ggml-model-Q3_K",
+          "url": "https://huggingface.co/huihui-ai/Huihui-Qwen3.6-35B-A3B-abliterated-MTP-GGUF/resolve/main/Huihui-Qwen3.6-35B-A3B-abliterated-ggml-model-Q3_K.gguf",
+          "size_bytes": 17165606112
+        },
+        {
+          "name": "Huihui-Qwen3.6-35B-A3B-abliterated-ggml-model-Q4_K",
+          "url": "https://huggingface.co/huihui-ai/Huihui-Qwen3.6-35B-A3B-abliterated-MTP-GGUF/resolve/main/Huihui-Qwen3.6-35B-A3B-abliterated-ggml-model-Q4_K.gguf",
+          "size_bytes": 21712409824
+        },
+        {
+          "name": "Huihui-Qwen3.6-35B-A3B-abliterated-ggml-model-Q5_K",
+          "url": "https://huggingface.co/huihui-ai/Huihui-Qwen3.6-35B-A3B-abliterated-MTP-GGUF/resolve/main/Huihui-Qwen3.6-35B-A3B-abliterated-ggml-model-Q5_K.gguf",
+          "size_bytes": 25346479328
+        },
+        {
+          "name": "Huihui-Qwen3.6-35B-A3B-abliterated-ggml-model-Q6_K",
+          "url": "https://huggingface.co/huihui-ai/Huihui-Qwen3.6-35B-A3B-abliterated-MTP-GGUF/resolve/main/Huihui-Qwen3.6-35B-A3B-abliterated-ggml-model-Q6_K.gguf",
+          "size_bytes": 29207678176
+        }
+      ],
+      "mmprojs": [
+        {
+          "name": "mmproj-model-f16",
+          "url": "https://huggingface.co/huihui-ai/Huihui-Qwen3.6-35B-A3B-abliterated-MTP-GGUF/resolve/main/mmproj-model-f16.gguf",
+          "size_bytes": 899283104
+        }
+      ]
     }
   ]
 }
