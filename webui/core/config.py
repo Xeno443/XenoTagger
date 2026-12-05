@@ -163,10 +163,11 @@ class AppConfig:
     temperature: float = 0.3
     top_p: float = 0.9
     # llama-server's repeat_penalty (penalizes tokens repeated within the
-    # last 64), sent only when on. Against repetition loops - small-active
-    # MoEs like Gemma 4 26B-A4B looped at temperature 0.3 until Max tokens
-    # cut them off. Off by default: it also nudges legitimately repeated
-    # words, and the dense models never needed it.
+    # last 64), sent only when on. A general tool against a caption that
+    # repeats itself until Max tokens cuts it off. Off by default: it also
+    # nudges legitimately repeated words. (Gemma 4 26B-A4B's cut-offs that
+    # first looked like loops were its hidden thinking - see llama_thinking;
+    # with thinking off it ran clean without this, 2026-12-05.)
     repeat_penalty_on: bool = False
     repeat_penalty: float = 1.1
     # Whether a model with a thinking mode (Gemma 4, ...) may reason before

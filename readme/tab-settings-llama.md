@@ -103,9 +103,10 @@ and [Review](tab-review.md)'s Recaption.
 - **Repetition penalty** - off by default, value `1.1` (range `1.0`–`2.0`).
   Makes the model less likely to repeat words it used in the last few
   dozen tokens. Turn it on if captions get cut off because the model
-  repeats the same phrase over and over (seen with Gemma 4 26B-A4B at
-  temperature `0.3`). Higher values stop loops more firmly but can make
-  the wording odd, since normal repeated words get penalized too.
+  repeats the same phrase over and over - the error quotes how a cut-off
+  caption ended, so you can see whether it did. Higher values stop loops
+  more firmly but can make the wording odd, since normal repeated words
+  get penalized too.
 - **Let the model think before answering (needs higher Max tokens and
   Context size)** - off by default. Some models (Gemma 4, for example)
   can reason privately before they write the caption. That reasoning
