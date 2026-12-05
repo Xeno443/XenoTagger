@@ -48,7 +48,7 @@ DEFAULT_TAG_VOCAB_PATH = str(WEBUI_DIR / "tags" / "e621.csv")
 # not in a backend, so no backend has to import another one for it.
 MODELS_DIR = WEBUI_DIR / "models"
 
-APP_VERSION = "0.9-dev"
+APP_VERSION = "0.9"
 
 
 def app_version() -> str:
