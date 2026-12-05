@@ -125,6 +125,52 @@
       ]
     },
     {
+      "folder_name": "unsloth-gemma-4-26B-A4B-it-GGUF",
+      "name": "Gemma 4 26B-A4B Instruct, MoE (unsloth)",
+      "description": "Unsloth's GGUF quantizations of Google's Gemma 4 26B-A4B mixture-of-experts vision model, including their 'UD' dynamic quants - only ~4B parameters active per token, so it stays fast even when much of it is offloaded to the CPU on 8-16GB cards. The dense 31B is the pick when caption accuracy matters more than speed. UD-Q2_K_XL is listed (unlike for the 31B) because a MoE stays usable on 8GB cards with heavy offload.",
+      "source_org": "unsloth",
+      "source_url": "https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF",
+      "quants": [
+        {
+          "name": "gemma-4-26B-A4B-it-UD-Q2_K_XL",
+          "url": "https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF/resolve/main/gemma-4-26B-A4B-it-UD-Q2_K_XL.gguf",
+          "size_bytes": 10546934240
+        },
+        {
+          "name": "gemma-4-26B-A4B-it-UD-Q3_K_XL",
+          "url": "https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF/resolve/main/gemma-4-26B-A4B-it-UD-Q3_K_XL.gguf",
+          "size_bytes": 12907280096
+        },
+        {
+          "name": "gemma-4-26B-A4B-it-UD-Q4_K_XL",
+          "url": "https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF/resolve/main/gemma-4-26B-A4B-it-UD-Q4_K_XL.gguf",
+          "size_bytes": 17010980576
+        },
+        {
+          "name": "gemma-4-26B-A4B-it-UD-Q5_K_XL",
+          "url": "https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF/resolve/main/gemma-4-26B-A4B-it-UD-Q5_K_XL.gguf",
+          "size_bytes": 21217769184
+        },
+        {
+          "name": "gemma-4-26B-A4B-it-UD-Q6_K_XL",
+          "url": "https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF/resolve/main/gemma-4-26B-A4B-it-UD-Q6_K_XL.gguf",
+          "size_bytes": 23295391456
+        }
+      ],
+      "mmprojs": [
+        {
+          "name": "mmproj-BF16",
+          "url": "https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF/resolve/main/mmproj-BF16.gguf",
+          "size_bytes": 1194828256
+        },
+        {
+          "name": "mmproj-F16",
+          "url": "https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF/resolve/main/mmproj-F16.gguf",
+          "size_bytes": 1193058784
+        }
+      ]
+    },
+    {
       "folder_name": "Huihui-Qwen3-VL-8B-Instruct-abliterated",
       "name": "Huihui Qwen3-VL 8B Instruct abliterated (mradermacher)",
       "description": "mradermacher's GGUF quantizations of huihui-ai's abliterated Qwen3-VL 8B. Same file naming/sizes as this folder's existing local Q8_0 quant and mmproj-Q8_0, so this is very likely the same original source already partially downloaded here.",
