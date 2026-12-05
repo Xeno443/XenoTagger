@@ -354,6 +354,42 @@
           "size_bytes": 899283104
         }
       ]
+    },
+    {
+      "folder_name": "bartowski-OpenUncensored_Qwen4-35B-A3B-Uncensored-GGUF",
+      "name": "Qwen4 35B-A3B Uncensored, MoE (bartowski, OpenUncensored)",
+      "description": "bartowski's GGUF quantizations of OpenUncensored's uncensored Qwen4 35B-A3B mixture-of-experts vision model (needs llama.cpp from 2026-12-04 or newer). Not a huihui-ai abliteration, so refusals on explicit images are untested. About 11.5GB of every quant is per-layer embedding tables that llama.cpp can keep in system RAM, which is why even Q3 is large on disk.",
+      "source_org": "bartowski",
+      "source_url": "https://huggingface.co/bartowski/OpenUncensored_Qwen4-35B-A3B-Uncensored-GGUF",
+      "quants": [
+        {
+          "name": "OpenUncensored_Qwen4-35B-A3B-Uncensored-Q3_K_M",
+          "url": "https://huggingface.co/bartowski/OpenUncensored_Qwen4-35B-A3B-Uncensored-GGUF/resolve/main/OpenUncensored_Qwen4-35B-A3B-Uncensored-Q3_K_M.gguf",
+          "size_bytes": 29715747712
+        },
+        {
+          "name": "OpenUncensored_Qwen4-35B-A3B-Uncensored-Q4_K_M",
+          "url": "https://huggingface.co/bartowski/OpenUncensored_Qwen4-35B-A3B-Uncensored-GGUF/resolve/main/OpenUncensored_Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf",
+          "size_bytes": 37308183424
+        },
+        {
+          "name": "OpenUncensored_Qwen4-35B-A3B-Uncensored-Q5_K_M",
+          "url": "https://huggingface.co/bartowski/OpenUncensored_Qwen4-35B-A3B-Uncensored-GGUF/resolve/main/OpenUncensored_Qwen4-35B-A3B-Uncensored-Q5_K_M.gguf",
+          "size_bytes": 43149517696
+        }
+      ],
+      "mmprojs": [
+        {
+          "name": "mmproj-OpenUncensored_Qwen4-35B-A3B-Uncensored-bf16",
+          "url": "https://huggingface.co/bartowski/OpenUncensored_Qwen4-35B-A3B-Uncensored-GGUF/resolve/main/mmproj-OpenUncensored_Qwen4-35B-A3B-Uncensored-bf16.gguf",
+          "size_bytes": 902822624
+        },
+        {
+          "name": "mmproj-OpenUncensored_Qwen4-35B-A3B-Uncensored-f16",
+          "url": "https://huggingface.co/bartowski/OpenUncensored_Qwen4-35B-A3B-Uncensored-GGUF/resolve/main/mmproj-OpenUncensored_Qwen4-35B-A3B-Uncensored-f16.gguf",
+          "size_bytes": 899283680
+        }
+      ]
     }
   ]
 }
