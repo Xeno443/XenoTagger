@@ -58,6 +58,10 @@ class CaptionOutput:
     truncated: bool = False  # hit a length limit, text is cut off
     seconds: float = 0.0
     note: str = ""  # one line of details for logs/infotext, e.g. token counts
+    # Generated tokens and generation speed, for the Batch tab's tok/s
+    # (0 = the backend doesn't report them).
+    tokens: int = 0
+    tokens_per_second: float = 0.0
     # Extra fields kept with the piece in the caption json (core.xtag), e.g.
     # llama's {"prompt": ...}. Plain JSON values only.
     meta: dict = field(default_factory=dict)

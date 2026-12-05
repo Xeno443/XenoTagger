@@ -276,7 +276,7 @@ def main(argv=None) -> int:
             crash_check.update(at=now, crashed=bool(pipeline.not_ready()))
         return crash_check["crashed"]
 
-    def on_progress(i, total, path, status, text, detail):
+    def on_progress(i, total, path, status, text, detail, outputs):
         line = f"[{i}/{total}] {status}: {path.name}"
         if text:
             line += f" -> {text}"

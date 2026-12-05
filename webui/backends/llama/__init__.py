@@ -90,6 +90,7 @@ class LlamaBackend(Backend):
             temperature=cfg.temperature,
             top_p=cfg.top_p,
             max_tokens=cfg.max_tokens,
+            repeat_penalty=cfg.repeat_penalty if cfg.repeat_penalty_on else None,
             resize_enabled=cfg.resize_enabled,
             resize_target_mp=cfg.resize_target_mp,
             snap_enabled=cfg.snap_enabled,
@@ -103,6 +104,7 @@ class LlamaBackend(Backend):
             note += f", resized {result.resize_note}"
         return CaptionOutput(
             text=result.content, truncated=result.truncated, seconds=result.elapsed_s, note=note,
+            tokens=result.completion_tokens or 0, tokens_per_second=result.tokens_per_second or 0.0,
             meta={"prompt": variant or cfg.prompt_template},  # as written, {tags} unfilled
         )
 

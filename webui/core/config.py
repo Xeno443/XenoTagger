@@ -162,6 +162,13 @@ class AppConfig:
     # though, so this stays well below creative-writing temperatures.
     temperature: float = 0.3
     top_p: float = 0.9
+    # llama-server's repeat_penalty (penalizes tokens repeated within the
+    # last 64), sent only when on. Against repetition loops - small-active
+    # MoEs like Gemma 4 26B-A4B looped at temperature 0.3 until Max tokens
+    # cut them off. Off by default: it also nudges legitimately repeated
+    # words, and the dense models never needed it.
+    repeat_penalty_on: bool = False
+    repeat_penalty: float = 1.1
     # Some models "think" before answering (a separate reasoning_content
     # field); their reasoning alone can consume several hundred tokens
     # before any real caption text is produced, so this needs real headroom.

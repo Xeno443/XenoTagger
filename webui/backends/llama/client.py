@@ -188,6 +188,7 @@ class LlamaClient:
         temperature: float = 0.7,
         top_p: float = 0.9,
         max_tokens: int = 300,
+        repeat_penalty: Optional[float] = None,  # None = not sent (server default)
         resize_enabled: bool = False,
         resize_target_mp: float = 1.0,
         snap_enabled: bool = True,
@@ -230,6 +231,8 @@ class LlamaClient:
             "stream": True,
             "stream_options": {"include_usage": True},
         }
+        if repeat_penalty is not None:
+            payload["repeat_penalty"] = repeat_penalty
 
         start = time.monotonic()
         try:
@@ -291,7 +294,7 @@ class LlamaClient:
         if finish_reason == "length":
             log.warning(
                 "caption(): truncated at %d tokens (max_tokens=%s) after %.1fs - "
-                "raise Max tokens in Settings if captions keep getting cut off",
+                "a loop or a too-long caption (the pipeline logs how it ended)",
                 completion_tokens, max_tokens, elapsed,
             )
         else:

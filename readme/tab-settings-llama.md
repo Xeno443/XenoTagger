@@ -97,7 +97,15 @@ and [Review](tab-review.md)'s Recaption.
   used together with Temperature.
 - **Max tokens** - default `2048`. Upper bound on the length of a single
   generated caption. A caption that stops mid-sentence was cut off by
-  this limit - raise it if that happens.
+  this limit - raise it if that happens. A cut-off caption isn't saved;
+  the error quotes how it ended, so you can tell a loop from a caption
+  that's just too long.
+- **Repetition penalty** - off by default, value `1.1` (range `1.0`–`2.0`).
+  Makes the model less likely to repeat words it used in the last few
+  dozen tokens. Turn it on if captions get cut off because the model
+  repeats the same phrase over and over (seen with Gemma 4 26B-A4B at
+  temperature `0.3`). Higher values stop loops more firmly but can make
+  the wording odd, since normal repeated words get penalized too.
 - **Request timeout (seconds)** - default `300`. How long a single
   captioning request may run before XenoTagger gives up on it. Increase
   this on slower hardware, a large context size, or a model that reasons

@@ -16,18 +16,21 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
+from .backend import CaptionOutput
 from .pipeline import Plan, process_file
 
 log = logging.getLogger(__name__)
 
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 
-# (index, total, image_path, status, caption_text, detail). status is
-# core.pipeline.FileResult's ("done", "skipped", "failed", "interrupted")
-# or "conflict" (shares its caption files with another image, see
-# run_batch). caption_text is the rendered caption on "done", else None.
-# detail is a one-line reason/summary (errors, skip reason, piece notes).
-ProgressCallback = Callable[[int, int, Path, str, Optional[str], str], None]
+# (index, total, image_path, status, caption_text, detail, outputs). status
+# is core.pipeline.FileResult's ("done", "skipped", "failed",
+# "interrupted") or "conflict" (shares its caption files with another
+# image, see run_batch). caption_text is the rendered caption on "done",
+# else None. detail is a one-line reason/summary (errors, skip reason,
+# piece notes). outputs: piece -> CaptionOutput made for this image (any
+# status; empty if nothing ran) - the Batch tab's tok/s comes from it.
+ProgressCallback = Callable[[int, int, Path, str, Optional[str], str, dict[str, CaptionOutput]], None]
 
 
 @dataclass
@@ -91,7 +94,7 @@ def run_batch(
             result.skipped += 1
             if progress_cb:
                 progress_cb(i, total, image_path, "conflict", None,
-                            "another image has the same name - rename one of them")
+                            "another image has the same name - rename one of them", {})
             continue
 
         stage_cb = (lambda s, _path=image_path: on_stage(_path, s)) if on_stage else None
@@ -110,7 +113,7 @@ def run_batch(
             result.aborted = True
             detail = "interrupted"
         if progress_cb:
-            progress_cb(i, total, image_path, r.status, r.text, detail)
+            progress_cb(i, total, image_path, r.status, r.text, detail, r.image.outputs)
         if r.status == "interrupted":
             log.info("Batch stopped during %s", image_path.name)
             break

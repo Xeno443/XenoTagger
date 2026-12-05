@@ -80,8 +80,8 @@ def run_batch_ui(directory_str, mode, trigger_word):
         q: "queue.Queue" = queue.Queue()
         result_holder = {}
 
-        def progress_cb(i, total_, path, status, text, detail):
-            q.put(("progress", i, path, status, text, detail))
+        def progress_cb(i, total_, path, status, text, detail, outputs):
+            q.put(("progress", i, path, status, text, detail, outputs))
 
         def on_stage_cb(path: Path, stage: str) -> None:
             q.put(("stage", path, stage))
@@ -116,6 +116,11 @@ def run_batch_ui(directory_str, mode, trigger_word):
         processed = 0
         current_file = ""
         current_stage: Optional[str] = None
+        # Average generation speed over every caption so far that reports
+        # one (llama): all tokens / all generation time, so long captions
+        # weigh more than short ones.
+        gen_tokens = 0
+        gen_seconds = 0.0
 
         def infotext_text() -> str:
             elapsed = time.monotonic() - start_time
@@ -123,6 +128,8 @@ def run_batch_ui(directory_str, mode, trigger_word):
             eta = avg * (total - processed)
             text = current_file or f"{total} image(s)"
             text += f" · {processed}/{total} processed · avg {avg:.1f}s/image · ETA {_format_duration(eta)}"
+            if gen_seconds:
+                text += f" · avg {gen_tokens / gen_seconds:.1f} tok/s"
             if current_stage:
                 text += f" - {current_stage}"
             return text
@@ -134,8 +141,12 @@ def run_batch_ui(directory_str, mode, trigger_word):
                 yield infotext_text(), last_file, last_image, last_caption, *(gr.update(),) * 4
                 continue
 
-            _, i, path, status, text, detail = item
+            _, i, path, status, text, detail, outputs = item
             processed, current_file, current_stage = i, path.name, None
+            for out in outputs.values():
+                if out.tokens and out.tokens_per_second:
+                    gen_tokens += out.tokens
+                    gen_seconds += out.tokens / out.tokens_per_second
             # Skipped images were never sent to a model - nothing new to
             # preview, keep showing the last one that was.
             if status not in ("skipped", "conflict"):
@@ -169,6 +180,8 @@ def run_batch_ui(directory_str, mode, trigger_word):
             f"{verb}: {r.done} captioned, {r.skipped} skipped, {r.failed} failed "
             f"in {_format_duration(time.monotonic() - start_time)}"
         )
+        if gen_seconds:
+            summary += f", avg {gen_tokens / gen_seconds:.1f} tok/s"
         if r.conflicts:
             summary += (f". {len(r.conflicts)} image(s) skipped because another image has the same "
                         f"name: {', '.join(p.name for p in r.conflicts[:6])}{'...' if len(r.conflicts) > 6 else ''}")

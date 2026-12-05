@@ -54,6 +54,9 @@ MODES = ("missing", "redo", "replace")
 # Variant names end up in piece ids (llama-<name>) - kept file-name safe.
 _VARIANT_NAME_RE = re.compile(r"[A-Za-z0-9_-]{1,40}")
 
+# How much of a cut-off caption's end the error quotes (characters).
+CUT_OFF_TAIL = 200
+
 
 # ------------------------------------------------------------------ plan
 
@@ -408,7 +411,15 @@ def caption_pieces(
         # A cut-off or empty caption is never kept as a piece - the next
         # run would reuse it instead of trying again.
         if out.truncated:
-            result.errors.append(f"{step.label}: cut off ({out.note}) - raise the token limit and run again.")
+            # The end of what it wrote tells a loop (the same phrase over
+            # and over) from a caption that's simply too long.
+            tail = " ".join(out.text.split())[-CUT_OFF_TAIL:]
+            log.warning("%s cut off, it ended with: ...%s", step.label, tail)
+            result.errors.append(
+                f"{step.label}: cut off ({out.note}). It ended with: \"...{tail}\" - if that repeats "
+                f"itself, the model looped (try Repetition penalty or a higher Temperature on the "
+                f"Llama page), otherwise raise Max tokens."
+            )
             continue
         if not out.text.strip():
             result.errors.append(f"{step.label}: returned an empty caption.")

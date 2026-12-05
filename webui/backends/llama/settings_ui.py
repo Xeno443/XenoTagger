@@ -240,7 +240,7 @@ def _llama_install_button_label() -> str:
 
 def collect_settings(
     server_mode, server_port, external_url, n_gpu_layers, context_size, extra_server_args,
-    temperature, top_p, max_tokens, request_timeout,
+    temperature, top_p, max_tokens, repeat_penalty_on, repeat_penalty, request_timeout,
     resize_enabled, resize_target_mp, snap_enabled, snap_multiple,
 ) -> dict:
     """AppConfig updates from build()'s save_inputs, in that order.
@@ -257,6 +257,8 @@ def collect_settings(
         temperature=float(temperature),
         top_p=float(top_p),
         max_tokens=int(max_tokens),
+        repeat_penalty_on=bool(repeat_penalty_on),
+        repeat_penalty=min(2.0, max(1.0, float(repeat_penalty or 1.1))),
         request_timeout=int(request_timeout),
         resize_enabled=bool(resize_enabled),
         resize_target_mp=float(resize_target_mp),
@@ -268,7 +270,8 @@ def collect_settings(
 def load_values(cfg: AppConfig) -> tuple:
     return (
         cfg.server_mode, cfg.server_port, cfg.external_url, cfg.n_gpu_layers, cfg.context_size,
-        cfg.extra_server_args, cfg.temperature, cfg.top_p, cfg.max_tokens, cfg.request_timeout,
+        cfg.extra_server_args, cfg.temperature, cfg.top_p, cfg.max_tokens,
+        cfg.repeat_penalty_on, cfg.repeat_penalty, cfg.request_timeout,
         cfg.resize_enabled, cfg.resize_target_mp, cfg.snap_enabled, cfg.snap_multiple,
     )
 
@@ -331,6 +334,14 @@ def build(ctx: BuildContext):
                 temperature = gr.Slider(0.0, 2.0, value=cfg.temperature, label="Temperature")
                 top_p = gr.Slider(0.0, 1.0, value=cfg.top_p, label="Top-p")
                 max_tokens = gr.Number(label="Max tokens", value=cfg.max_tokens, precision=0)
+            with gr.Row():
+                repeat_penalty_on = gr.Checkbox(
+                    label="Repetition penalty (against captions that repeat themselves until Max tokens)",
+                    value=cfg.repeat_penalty_on,
+                )
+                repeat_penalty = gr.Number(
+                    value=cfg.repeat_penalty, minimum=1.0, maximum=2.0, step=0.05, show_label=False,
+                )
             request_timeout = gr.Number(
                 label="Request timeout (seconds)", value=cfg.request_timeout, precision=0
             )
@@ -386,7 +397,7 @@ def build(ctx: BuildContext):
         # collect_settings()'s parameter order.
         save_inputs=[
             server_mode, server_port, external_url, n_gpu_layers, context_size, extra_server_args,
-            temperature, top_p, max_tokens, request_timeout,
+            temperature, top_p, max_tokens, repeat_penalty_on, repeat_penalty, request_timeout,
             resize_enabled, resize_target_mp, snap_enabled, snap_multiple,
         ],
     )
