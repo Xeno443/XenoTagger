@@ -62,6 +62,9 @@ class CaptionOutput:
     # (0 = the backend doesn't report them).
     tokens: int = 0
     tokens_per_second: float = 0.0
+    # What a thinking model reasoned before (or instead of) answering -
+    # only for error messages, never stored or rendered.
+    reasoning: str = ""
     # Extra fields kept with the piece in the caption json (core.xtag), e.g.
     # llama's {"prompt": ...}. Plain JSON values only.
     meta: dict = field(default_factory=dict)

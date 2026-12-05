@@ -154,9 +154,10 @@ class _Stats:
     start: float
     images: int = 0
     seconds: float = 0.0  # model time of those images
-    # piece -> [steps, seconds, tokens, generation seconds]. Generation
-    # time is tokens / tok/s, like the Batch tab's avg tok/s, so long
-    # captions weigh more than short ones.
+    # piece -> [steps, seconds, captions with token counts, tokens,
+    # generation seconds]. Steps and seconds include failed steps; tokens
+    # only come with a kept caption. Generation time is tokens / tok/s,
+    # like the Batch tab's avg tok/s, so long captions weigh more.
     pieces: dict[str, list] = field(default_factory=dict)
 
     def add(self, image: ImageResult) -> None:
@@ -165,13 +166,14 @@ class _Stats:
         self.images += 1
         self.seconds += sum(image.seconds.values())
         for piece, seconds in image.seconds.items():
-            s = self.pieces.setdefault(piece, [0, 0.0, 0, 0.0])
+            s = self.pieces.setdefault(piece, [0, 0.0, 0, 0, 0.0])
             s[0] += 1
             s[1] += seconds
             out = image.outputs.get(piece)
             if out is not None and out.tokens and out.tokens_per_second:
-                s[2] += out.tokens
-                s[3] += out.tokens / out.tokens_per_second
+                s[2] += 1
+                s[3] += out.tokens
+                s[4] += out.tokens / out.tokens_per_second
 
     def eta(self, remaining: int) -> str:
         """' · ETA 12m 3s' from the wall time so far - "" until there's one."""
@@ -185,8 +187,8 @@ class _Stats:
             return
         log.info("Batch averages over %d image(s) a model ran on: %.1fs per image", self.images,
                  self.seconds / self.images)
-        for piece, (steps, seconds, tokens, gen_seconds) in self.pieces.items():
-            line = f"  {piece}: {seconds / steps:.1f}s"
+        for piece, (steps, seconds, counted, tokens, gen_seconds) in self.pieces.items():
+            line = f"  {piece}: {seconds / steps:.1f}s ({steps} step(s))"
             if gen_seconds:
-                line += f", {tokens / steps:.0f} tokens, {tokens / gen_seconds:.1f} tok/s"
-            log.info("%s (%d step(s))", line, steps)
+                line += f", {tokens / counted:.0f} tokens, {tokens / gen_seconds:.1f} tok/s (over {counted} kept caption(s))"
+            log.info("%s", line)

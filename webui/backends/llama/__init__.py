@@ -73,7 +73,8 @@ class LlamaBackend(Backend):
                   if cfg.resize_enabled else "no resize")
         penalty = cfg.repeat_penalty if cfg.repeat_penalty_on else "off"
         return (f"{server}, temperature={cfg.temperature}, top_p={cfg.top_p}, max_tokens={cfg.max_tokens}, "
-                f"repeat_penalty={penalty}, timeout={cfg.request_timeout}s, {resize}")
+                f"repeat_penalty={penalty}, thinking={'on' if cfg.llama_thinking else 'off'}, "
+                f"timeout={cfg.request_timeout}s, {resize}")
 
     def default_variant_value(self, cfg: AppConfig) -> str:
         return cfg.prompt_template
@@ -104,6 +105,7 @@ class LlamaBackend(Backend):
             top_p=cfg.top_p,
             max_tokens=cfg.max_tokens,
             repeat_penalty=cfg.repeat_penalty if cfg.repeat_penalty_on else None,
+            thinking=cfg.llama_thinking,
             resize_enabled=cfg.resize_enabled,
             resize_target_mp=cfg.resize_target_mp,
             snap_enabled=cfg.snap_enabled,
@@ -119,6 +121,7 @@ class LlamaBackend(Backend):
             text=result.content, truncated=result.truncated, seconds=result.elapsed_s, note=note,
             tokens=result.completion_tokens or 0, tokens_per_second=result.tokens_per_second or 0.0,
             meta={"prompt": variant or cfg.prompt_template},  # as written, {tags} unfilled
+            reasoning=result.reasoning,
         )
 
     def model_name(self, cfg: AppConfig) -> str:

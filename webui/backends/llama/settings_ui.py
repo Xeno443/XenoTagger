@@ -240,7 +240,7 @@ def _llama_install_button_label() -> str:
 
 def collect_settings(
     server_mode, server_port, external_url, n_gpu_layers, context_size, extra_server_args,
-    temperature, top_p, max_tokens, repeat_penalty_on, repeat_penalty, request_timeout,
+    temperature, top_p, max_tokens, repeat_penalty_on, repeat_penalty, llama_thinking, request_timeout,
     resize_enabled, resize_target_mp, snap_enabled, snap_multiple,
 ) -> dict:
     """AppConfig updates from build()'s save_inputs, in that order.
@@ -259,6 +259,7 @@ def collect_settings(
         max_tokens=int(max_tokens),
         repeat_penalty_on=bool(repeat_penalty_on),
         repeat_penalty=min(2.0, max(1.0, float(repeat_penalty or 1.1))),
+        llama_thinking=bool(llama_thinking),
         request_timeout=int(request_timeout),
         resize_enabled=bool(resize_enabled),
         resize_target_mp=float(resize_target_mp),
@@ -271,7 +272,7 @@ def load_values(cfg: AppConfig) -> tuple:
     return (
         cfg.server_mode, cfg.server_port, cfg.external_url, cfg.n_gpu_layers, cfg.context_size,
         cfg.extra_server_args, cfg.temperature, cfg.top_p, cfg.max_tokens,
-        cfg.repeat_penalty_on, cfg.repeat_penalty, cfg.request_timeout,
+        cfg.repeat_penalty_on, cfg.repeat_penalty, cfg.llama_thinking, cfg.request_timeout,
         cfg.resize_enabled, cfg.resize_target_mp, cfg.snap_enabled, cfg.snap_multiple,
     )
 
@@ -342,6 +343,12 @@ def build(ctx: BuildContext):
                 repeat_penalty = gr.Number(
                     value=cfg.repeat_penalty, minimum=1.0, maximum=2.0, step=0.05, show_label=False,
                 )
+            # Off: newer llama.cpp turns a model's thinking mode on by
+            # default, and the thinking eats Max tokens (AppConfig.llama_thinking).
+            llama_thinking = gr.Checkbox(
+                label="Let the model think before answering (needs higher Max tokens and Context size)",
+                value=cfg.llama_thinking,
+            )
             request_timeout = gr.Number(
                 label="Request timeout (seconds)", value=cfg.request_timeout, precision=0
             )
@@ -397,7 +404,7 @@ def build(ctx: BuildContext):
         # collect_settings()'s parameter order.
         save_inputs=[
             server_mode, server_port, external_url, n_gpu_layers, context_size, extra_server_args,
-            temperature, top_p, max_tokens, repeat_penalty_on, repeat_penalty, request_timeout,
+            temperature, top_p, max_tokens, repeat_penalty_on, repeat_penalty, llama_thinking, request_timeout,
             resize_enabled, resize_target_mp, snap_enabled, snap_multiple,
         ],
     )

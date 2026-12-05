@@ -460,6 +460,18 @@ def caption_pieces(
                   out.note or "-", len(out.text))
         # A cut-off or empty caption is never kept as a piece - the next
         # run would reuse it instead of trying again.
+        if not out.text.strip() and out.reasoning:
+            # A thinking model that never got to the caption: its
+            # reasoning's end says what it was busy with.
+            tail = " ".join(out.reasoning.split())[-CUT_OFF_TAIL:]
+            how = "cut off while still thinking" if out.truncated else "only thought, never answered"
+            log.warning("%s: %s %s (%s)", name, step.label, how, out.note)
+            result.errors.append(
+                f"{step.label}: {how} ({out.note}), no caption written. Its thinking ended with: "
+                f"\"...{tail}\" - turn off \"Let the model think\" on the Llama page, or raise Max tokens "
+                f"and Context size."
+            )
+            continue
         if out.truncated:
             # The end of what it wrote tells a loop (the same phrase over
             # and over) from a caption that's simply too long.

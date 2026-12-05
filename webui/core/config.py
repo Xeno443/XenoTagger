@@ -169,9 +169,15 @@ class AppConfig:
     # words, and the dense models never needed it.
     repeat_penalty_on: bool = False
     repeat_penalty: float = 1.1
-    # Some models "think" before answering (a separate reasoning_content
-    # field); their reasoning alone can consume several hundred tokens
-    # before any real caption text is produced, so this needs real headroom.
+    # Whether a model with a thinking mode (Gemma 4, ...) may reason before
+    # it answers - sent as chat_template_kwargs.enable_thinking on every
+    # request. Off: newer llama.cpp builds switch thinking on by default,
+    # and in the 2026-12-05 prod test about 80% of every caption's tokens
+    # went to thinking (word counting, drafts); Gemma 4 26B-A4B ran out of
+    # Max tokens before writing any caption. Models without a thinking
+    # mode ignore it.
+    llama_thinking: bool = False
+    # Room for a caption, plus the thinking when llama_thinking is on.
     # Real-world testing hit truncated captions at the old default (1024) -
     # see context_size above, sized to match.
     max_tokens: int = 2048

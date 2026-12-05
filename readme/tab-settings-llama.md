@@ -106,10 +106,18 @@ and [Review](tab-review.md)'s Recaption.
   repeats the same phrase over and over (seen with Gemma 4 26B-A4B at
   temperature `0.3`). Higher values stop loops more firmly but can make
   the wording odd, since normal repeated words get penalized too.
+- **Let the model think before answering (needs higher Max tokens and
+  Context size)** - off by default. Some models (Gemma 4, for example)
+  can reason privately before they write the caption. That reasoning
+  counts against Max tokens: in testing it took about 80% of every
+  caption's tokens and time, mostly counting words and redrafting, and
+  Gemma 4 26B-A4B often ran out before writing any caption at all. Off
+  tells the model to answer right away. Models without a thinking mode
+  aren't affected either way. If you turn it on, raise Max tokens (4096
+  or more) and Context size to match.
 - **Request timeout (seconds)** - default `300`. How long a single
   captioning request may run before XenoTagger gives up on it. Increase
-  this on slower hardware, a large context size, or a model that reasons
-  before answering.
+  this on slower hardware, a large context size, or with thinking on.
 
 ## Saving
 

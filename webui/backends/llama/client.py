@@ -18,9 +18,11 @@ max_tokens (if generation stopped short of what was asked for, the
 context was the real ceiling, not the token limit) - caption() logs
 which one it was, with the context size from server.log_server_info().
 
-A thinking model's reasoning (delta.reasoning_content) is collected only
-for the log: a warning when there's reasoning but no caption text,
-the reasoning's end with extended logging. It never becomes caption text.
+A thinking model's reasoning (delta.reasoning_content) never becomes
+caption text: it's logged (a warning when there's reasoning but no
+caption text, its end with extended logging) and returned for the
+pipeline's error message. Thinking itself is off unless asked for
+(caption()'s thinking, AppConfig.llama_thinking).
 
 _resize_for_target_mp() is why an oversized source image doesn't
 necessarily crash the request-shaping budget above: when resize_enabled,
@@ -80,6 +82,7 @@ class CaptionResult:
     elapsed_s: float
     tokens_per_second: Optional[float] = None
     resize_note: Optional[str] = None  # e.g. "4032x3024 (12.2MP) -> 1224x912 (1.0MP)"
+    reasoning: str = ""  # reasoning_content, if the model thought
 
     @property
     def truncated(self) -> bool:
@@ -198,6 +201,7 @@ class LlamaClient:
         top_p: float = 0.9,
         max_tokens: int = 300,
         repeat_penalty: Optional[float] = None,  # None = not sent (server default)
+        thinking: bool = False,
         resize_enabled: bool = False,
         resize_target_mp: float = 1.0,
         snap_enabled: bool = True,
@@ -209,7 +213,11 @@ class LlamaClient:
         cancel the generation within milliseconds (tested 2026-10-18; a
         non-streaming request would run to the end regardless). It's
         first polled once the first token arrives - not during prompt
-        processing. Raises Interrupted when stopped."""
+        processing. Raises Interrupted when stopped.
+
+        thinking goes out as chat_template_kwargs.enable_thinking - always
+        sent, because llama-server's own default for a template with a
+        thinking mode is on. A template without that switch ignores it."""
         image_desc = image if isinstance(image, (str, Path)) else f"<{len(image)} bytes>"
         data_url, resize_note = _image_to_data_url(
             image,
@@ -220,9 +228,10 @@ class LlamaClient:
         )
         log.debug(
             "caption(): POST %s/v1/chat/completions image=%s (%s, %d KB sent) temperature=%s top_p=%s "
-            "max_tokens=%s repeat_penalty=%s\nprompt: %s",
+            "max_tokens=%s repeat_penalty=%s thinking=%s\nprompt: %s",
             self.base_url, image_desc, resize_note or "not resized", len(data_url) * 3 // 4 // 1024,
-            temperature, top_p, max_tokens, repeat_penalty if repeat_penalty is not None else "off", prompt,
+            temperature, top_p, max_tokens, repeat_penalty if repeat_penalty is not None else "off",
+            "on" if thinking else "off", prompt,
         )
         payload = {
             "messages": [
@@ -239,6 +248,7 @@ class LlamaClient:
             "max_tokens": max_tokens,
             "stream": True,
             "stream_options": {"include_usage": True},
+            "chat_template_kwargs": {"enable_thinking": thinking},
         }
         if repeat_penalty is not None:
             payload["repeat_penalty"] = repeat_penalty
@@ -355,4 +365,5 @@ class LlamaClient:
             elapsed_s=elapsed,
             tokens_per_second=timings.get("predicted_per_second"),
             resize_note=resize_note,
+            reasoning=thought,
         )
