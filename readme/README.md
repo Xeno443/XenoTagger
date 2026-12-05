@@ -1,62 +1,73 @@
 # XenoTagger user manual
 
-XenoTagger captions images for LoRA dataset preparation. It sends each
-image to a vision-capable language model (VLM) running on
-[llama.cpp](https://github.com/ggml-org/llama.cpp) and writes the
-resulting caption to a `.txt` file next to the image. An optional second
-pass through a RedRocket Hydra e621 tag classifier can append grounded
-tags to the same caption.
+XenoTagger captions images for LoRA training datasets. Point it at a
+folder, and every image gets a caption file (`wolf.txt` next to
+`wolf.png`) that trainers like OneTrainer or kohya read.
 
-This manual documents every tab and settings page of the web interface
-(`run.cmd`) using the application's **default configuration** - the
-state of a freshly installed copy that has not been configured yet.
-Most screenshots are taken from such a fresh install; the Debug
-sub-tab, the Debuglog tab, and External server mode do not yet have one
-and show a broken image link until added.
+The captions come from a **pipeline** you put together:
+
+- **Hydra** (optional) - an e621 tagger that lists tags for the image.
+- **llama-server** - runs a vision language model (a GGUF file, e.g.
+  Gemma 4) through [llama.cpp](https://github.com/ggml-org/llama.cpp),
+  on your computer or another one. Each **variant** - a named prompt -
+  writes its own caption, so one image can get a long, a medium and a
+  short caption, each on its own line.
+- **Furrence2** (optional) - a small, fast captioner that writes from
+  the image and Hydra's tags.
+
+What each of them made is kept per image in `wolf.xtag.json`, so you
+can add a variant later, fix one caption by hand or change how the
+caption file is put together, without captioning everything again.
 
 ## Where to start
 
-New to XenoTagger? Follow **[First run walkthrough](firstrun.md)** -
-it walks through installing a model backend, selecting a vision model,
-running a first caption, and (optionally) enabling Hydra tagging, in
-order.
+New to XenoTagger? Follow the **[First run walkthrough](firstrun.md)**:
+install llama.cpp, pick a model, start the pipeline, caption a folder,
+review it.
 
-Otherwise, use the reference below to jump to a specific tab.
+Not sure which vision model to use? See
+**[Which model?](tab-models.md#which-model)**.
 
-## Interface reference
+## The tabs
 
-The application window is a row of top-level tabs, with a status bar
-fixed to the bottom of every tab showing server state, the active
-model, Hydra state, and the current operation. The status bar refreshes
-automatically every two seconds.
-
-| Tab | Purpose |
+| Tab | What it's for |
 |---|---|
-| [Single image](tab-single-image.md) | Caption one image at a time and inspect the result before saving. |
-| [Batch processing](tab-batch-processing.md) | Caption every image in a folder in one run. |
-| [Review](tab-review.md) | Browse a folder's existing captions, edit them, and re-run individual images. |
-| [Models](tab-models.md) | Select, download, or refresh the vision model and the Hydra model. |
-| Settings | Configuration, split into five sub-tabs (below). |
-| [Debuglog](tab-debuglog.md) | Raw application and llama-server log output. Hidden until enabled in Settings. |
+| [Single image](tab-single-image.md) | Caption one image and see every piece before saving. |
+| [Batch processing](tab-batch-processing.md) | Caption a whole folder. |
+| [Review](tab-review.md) | Go through a folder's captions, fix or delete pieces, caption single images again. |
+| [Models](tab-models.md) | Download models and pick the vision model. Includes the model recommendations. |
+| Settings | Everything else, in the sub-tabs below. |
+| [Debuglog](tab-debuglog.md) | The app's log and llama-server's output, live. Hidden until turned on in Settings – Debug. |
 
-### Settings sub-tabs
+Single image and Batch processing only work while the pipeline is
+started. The status bar at the bottom of every tab shows the version,
+whether the pipeline is started (`Pipeline: started`) and what's running.
 
-| Sub-tab | Purpose |
+### Settings
+
+| Sub-tab | What it's for |
 |---|---|
-| [Pipeline](tab-settings-pipeline.md) | What runs when you caption (tagger, captioners, llama variants), Start/Stop, how `wolf.txt` is put together, and the caption files. |
-| [Llama](tab-settings-llama.md) | Server connection mode, backend install, model-server parameters, and prompt/generation settings. |
-| [Hydra](tab-settings-hydra.md) | Hydra tag classifier install, load state, and tagging behavior. |
-| [Image resizing](tab-settings-image-resizing.md) | Downscaling images before they are sent to the vision model. |
-| [Captioning defaults](tab-settings-captioning-defaults.md) | Default trigger word and overwrite behavior for new captioning jobs. |
-| [Debug](tab-settings-debug.md) | Extended logging, and enables the Debuglog tab. |
+| [Pipeline](tab-settings-pipeline.md) | What runs (tagger, captioners, llama variants with their prompts), Start/Stop, how the caption file is put together, the caption files. |
+| [Llama](tab-settings-llama.md) | Managed or external llama-server, installing llama.cpp, generation settings, image resizing. |
+| [Hydra](tab-settings-hydra.md) | Installing Hydra, which tags it keeps. |
+| [Furrence2](tab-settings-furrence2.md) | Installing Furrence2, caption length. |
+| [Debug](tab-settings-debug.md) | Extended logging, the Debuglog tab. |
 
-## Related references
+**Save settings** and **Restart app** at the bottom apply to all
+sub-tabs. A started pipeline keeps the settings it was started with -
+restart it to apply changes.
 
-- [Batch captioning sidecar & overwrite FAQ](faq-caption.md) - exactly what happens to `.txt`/`.txt.nlp`/`.txt.tags` files during a batch run and in Review.
-- [Hydra confidence & threshold FAQ](faq-hydra-setting.md) - what the Confidence and Threshold sliders on the Hydra settings page do.
-- [Hydra implications FAQ](faq-hydra-implications.md) - how the Implications mode setting resolves nested e621 tag families.
-- [Linux compatibility FAQ](faq-linux-considerations.md) - which parts of the app are Windows-specific.
-- [Reinstalling the Python environment](faq-reinstall-python.md)
+## Without the web interface
+
+- [CLI](cli.md) - caption a folder from the command line (`cli.cmd`), and install everything without the web interface.
+
+## FAQ
+
+- [Which model?](tab-models.md#which-model) - the recommended vision models, with pros and cons.
+- [Hydra confidence & threshold](faq-hydra-setting.md) - what Hydra's Confidence and Threshold sliders do.
+- [Hydra implications](faq-hydra-implications.md) - how the Implications mode handles tags that imply each other.
+- [Linux](faq-linux-considerations.md) - what works on Linux.
+- [Reinstalling the Python environment](faq-reinstall-python.md) - when the app won't start after moving or breaking its install.
 
 ---
 

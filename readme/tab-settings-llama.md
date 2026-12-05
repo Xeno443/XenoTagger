@@ -1,112 +1,95 @@
 # Settings – Llama
 
-Controls how XenoTagger talks to the llama.cpp vision server: whether
-the app runs and owns that server itself, or connects to one running
-elsewhere, plus every generation parameter used when captioning.
+How XenoTagger uses llama-server, the program that runs the vision
+models (GGUF files, see the [Models](tab-models.md) tab): whether
+XenoTagger starts it itself or connects to one you run, how it's
+started, the generation settings and how images are resized before
+they're sent. The prompts aren't here - they're the llama variants in
+[Settings – Pipeline](tab-settings-pipeline.md).
 
-![Settings – Llama overview](images/settings-llama-overview.png)
+Whether llama-server runs is its **Run** checkbox in Settings –
+Pipeline; starting the pipeline starts it. Changes on this page apply
+from the next pipeline start.
+
+<!-- shot: settings-llama.png - Settings → Llama, Managed mode, llama.cpp installed: intro, Installed line, Model line + Show in Models, backend dropdown + Reinstall, port/GPU layers/context, generation group with thinking checkbox, resize group -->
+![Settings – Llama](images/settings-llama.png)
+
+Below the intro, **Installed:** says which llama.cpp build is installed,
+and **Model:** which model is set as active; **Show in Models** opens
+the Models tab on it.
 
 ## Server mode
 
-![Server mode selector](images/settings-llama-mode.png)
+- **Managed** (default) - the pipeline starts its own llama-server on
+  this computer and stops it again. Needs llama.cpp installed (below)
+  and a model set as active on the [Models](tab-models.md) tab. If a
+  llama-server is already answering on the port, XenoTagger uses it and
+  never stops it.
+- **External** - XenoTagger only connects to a llama-server you run
+  yourself, on this computer or another one. It never starts or stops
+  that server, and that server decides which model it runs.
 
-- **Managed** (default) - XenoTagger starts and owns a local
-  `llama-server` process, bound to `127.0.0.1`. Requires installing a
-  backend below and selecting a model on the [Models](tab-models.md)
-  tab.
-- **External** - XenoTagger only connects to a `llama-server` instance
-  running independently, anywhere reachable by URL. Nothing on this page
-  installs or manages that server; XenoTagger only talks to it.
+The page shows only the fields for the selected mode.
 
-Switching modes shows only the fields relevant to the selected mode.
+## Installing llama.cpp (Managed mode)
 
-## Backend install (Managed mode)
-
-![Backend install row](images/settings-llama-install.png)
-
-Shown above the install row: whether a backend is currently installed,
-and which one. On a fresh install this reads `Not installed yet.`
-
-- Backend dropdown - choose the llama.cpp build to install:
-  - **CUDA 13 (newest, most Nvidia GPUs)** - default selection.
+- The dropdown picks which build to install:
+  - **CUDA 13 (newest, most Nvidia GPUs)** - the default.
   - **CUDA 12 (older Nvidia GPUs/drivers)**
   - **ROCm (AMD GPUs)**
   - **CPU only (no GPU)**
 
-  Each installs the newest llama.cpp build that has it, with the newest
-  minor version of that family (e.g. CUDA 13.5).
-- **Install llama.cpp** - downloads and installs the selected backend.
-  Relabels to **Reinstall llama.cpp** once something is already
-  installed; installing a different backend replaces the previous one
-  rather than keeping both.
-- **Abort install** - cancels an install in progress. Disabled otherwise.
+  Each installs the newest llama.cpp release that has that build.
+- **Install llama.cpp** - downloads and installs it into the `llama`
+  folder. Reads **Reinstall llama.cpp** once something is installed;
+  installing another build replaces the old one. Not possible while
+  llama-server runs - stop the pipeline first. Reinstall now and then to
+  get support for newer models.
+- **Abort install** - stops an install in progress.
 
-## Managed server configuration
+## Managed server
 
-![Managed server configuration fields](images/settings-llama-managed.png)
-
-- **Autostart on app launch** - unchecked by default. When checked, the
-  managed server starts automatically the next time the app launches, if
-  a backend is installed and no server is already running. Only takes
-  effect once a backend has been installed at least once.
-- **Port (managed mode)** - default `8901`. The local port the managed
-  server binds to.
-- **GPU layers** - default `auto`. Accepts `auto` (fit as many layers as
-  currently free GPU memory allows), `all` (force every layer onto the
-  GPU), or an exact integer layer count. `auto` is the recommended
-  starting point on GPUs with 8–16GB of VRAM.
-- **Context size** - default `6144`. The model's context window in
-  tokens; must accommodate the prompt template, the image's own token
-  cost, and **Max tokens** of output combined.
-- **Extra llama-server arguments** - default empty. Any additional
-  command-line flags passed to `llama-server` verbatim.
-- **Start llama server** / **Stop llama server** - start or stop the
-  managed process. **Stop** only ever stops a server this app started
-  and owns; it will not stop a `llama-server` process it did not launch.
+- **Port (managed mode)** - default `8901`. The port llama-server runs
+  on, on `127.0.0.1`.
+- **GPU layers ('auto', 'all', or an exact number)** - default `auto`:
+  llama-server puts as much of the model on the GPU as fits into the
+  VRAM that's free when it starts, the rest runs on the CPU (slower,
+  but it works). `all` forces everything onto the GPU. Leave it on
+  `auto` unless you know you need something else.
+- **Context size** - default `6144`. How many tokens one request can
+  hold: the prompt, the image (about 500-600 tokens at 1 megapixel) and
+  the answer together. Raise it together with Max tokens.
+- **Extra llama-server arguments** - passed to llama-server as they
+  are. Empty by default.
 
 ## External server (External mode)
 
-- **External server URL** - default `http://127.0.0.1:8080`. Address of
-  the externally managed `llama-server` to connect to.
-- **Verify** - checks that the URL is reachable and responds as a
-  llama-server instance, without changing anything.
+- **External server URL** - default `http://127.0.0.1:8080`. Where your
+  llama-server answers.
+- **Verify** - checks that a llama-server answers there and which model
+  it has loaded. Changes nothing.
 
-## Prompt and generation settings
+## Generation
 
-![Prompt template and generation sliders](images/settings-llama-generation.png)
+These apply in both modes, to every llama caption.
 
-These apply in both server modes, to every caption generated across
-[Single image](tab-single-image.md), [Batch processing](tab-batch-processing.md),
-and [Review](tab-review.md)'s Recaption.
-
-- **Prompt template** - the instruction sent to the vision model
-  alongside each image. Default:
-
-  > Describe this image in a single detailed paragraph, written in
-  > natural language, suitable as a caption for LoRA training. Mention
-  > subject, pose, clothing, setting, lighting and style. Do not use
-  > markdown.
-
-  Edit this to match the captioning style needed for a given dataset or
-  model (verbosity, content restrictions, output format).
-- **Temperature** - default `0.3`, range `0.0`–`2.0`. Sampling
-  randomness. Low values keep output focused and repeatable; `0.0`
-  (fully deterministic) is intentionally avoided by the default, since
-  it can lock in a bad output with no chance to sample around it.
-- **Top-p** - default `0.9`, range `0.0`–`1.0`. Nucleus sampling cutoff,
-  used together with Temperature.
-- **Max tokens** - default `2048`. Upper bound on the length of a single
-  generated caption. A caption that stops mid-sentence was cut off by
-  this limit - raise it if that happens. A cut-off caption isn't saved;
-  the error quotes how it ended, so you can tell a loop from a caption
-  that's just too long.
-- **Repetition penalty** - off by default, value `1.1` (range `1.0`–`2.0`).
-  Makes the model less likely to repeat words it used in the last few
-  dozen tokens. Turn it on if captions get cut off because the model
-  repeats the same phrase over and over - the error quotes how a cut-off
-  caption ended, so you can see whether it did. Higher values stop loops
-  more firmly but can make the wording odd, since normal repeated words
-  get penalized too.
+- **Temperature** - default `0.3`, range `0.0` to `2.0`. How much
+  randomness goes into the wording. Low keeps captions factual. `0.0`
+  isn't the default on purpose: with no randomness at all, a model that
+  starts down a bad path (a loop, a refusal) has no way out.
+- **Top-p** - default `0.9`, range `0.0` to `1.0`. Works together with
+  Temperature; leave it.
+- **Max tokens** - default `2048`. The most tokens one caption may use.
+  A caption that hits it is cut off, and a cut-off caption isn't kept:
+  the error quotes how it ended, so you can tell a model that repeats
+  itself from a caption that's simply too long. A long caption of 200
+  words is about 250 tokens, so 2048 leaves plenty of room.
+- **Repetition penalty** - off by default, value `1.1` (range `1.0` to
+  `2.0`). Makes the model less likely to repeat words it used in the
+  last few dozen tokens. Turn it on if captions get cut off because the
+  model repeats the same phrase over and over - the error shows whether
+  it did. Higher values stop that more firmly but can make the wording
+  odd, since normally repeated words get penalized too.
 - **Let the model think before answering (needs higher Max tokens and
   Context size)** - off by default. Some models (Gemma 4, for example)
   can reason privately before they write the caption. That reasoning
@@ -116,30 +99,36 @@ and [Review](tab-review.md)'s Recaption.
   tells the model to answer right away. Models without a thinking mode
   aren't affected either way. If you turn it on, raise Max tokens (4096
   or more) and Context size to match.
-- **Request timeout (seconds)** - default `300`. How long a single
-  captioning request may run before XenoTagger gives up on it. Increase
-  this on slower hardware, a large context size, or with thinking on.
+- **Request timeout (seconds)** - default `300`. How long one caption
+  may take before XenoTagger gives up on it. Raise it on slow hardware
+  (a model mostly on the CPU) or with thinking on.
 
-## Saving
+## Image resizing
 
-**Save settings** (shared across every Settings sub-tab, at the bottom
-of the page) writes all fields shown above to disk. Saving can:
+Large images are made smaller before they're sent to the model - only
+the copy that's sent; the file on disk is never changed. A vision model
+turns an image into more tokens the bigger it is, so a large photo can
+fill most of the context on its own and leave little room for the
+caption. Hydra and Furrence2 prepare images their own way and aren't
+affected.
 
-- Stop a managed server this app owns, if switching to External mode.
-- Never automatically start a server when switching to Managed mode -
-  use **Start llama server** explicitly.
-- Restart a running managed server if a server-affecting field (port,
-  GPU layers, context size, extra arguments) changed, prompting to
-  restart.
-
-**Restart app** restarts the whole application process.
+- **Downscale oversized images before sending them to the model** - on
+  by default.
+- **Target resolution (megapixels)** - default `1.0`, range `0.1` to
+  `4.0`. Larger images are scaled down to about this size; smaller ones
+  are sent as they are (never scaled up).
+- **Scale to multiple of** - on by default, value `64`. When an image is
+  scaled down, both sides end up as a multiple of this number: the
+  shorter side by scaling, the longer side by cutting a little off both
+  ends instead of squashing it. That's the shape SDXL-type trainers
+  expect, so the model sees the image the way the trainer will.
 
 ## Related
 
-- [Models tab](tab-models.md) - selecting which model file this server loads.
-- [Settings – Hydra](tab-settings-hydra.md) - the second-stage tagger, which competes with this server for GPU memory.
-- [First run walkthrough](firstrun.md) - full setup order.
+- [Settings – Pipeline](tab-settings-pipeline.md) - the prompts (llama variants), starting and stopping.
+- [Models tab](tab-models.md) - which model llama-server runs, and which models to choose.
+- [First run walkthrough](firstrun.md) - the setup in order.
 
 ---
 
-[← Models tab](tab-models.md) · [Manual home](README.md) · [Settings – Hydra →](tab-settings-hydra.md)
+[← Settings – Pipeline](tab-settings-pipeline.md) · [Manual home](README.md) · [Settings – Hydra →](tab-settings-hydra.md)

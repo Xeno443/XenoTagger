@@ -1,172 +1,137 @@
 # First run walkthrough
 
-This page lists every step required to go from a freshly installed copy
-of XenoTagger to a completed batch-captioning and review pass, using the
-managed llama.cpp server. It assumes the application has already been
-installed and can be launched (see the repository's main `README.md` for
-setup scripts).
+From a fresh install to a captioned and reviewed folder, step by step:
+install llama.cpp, pick a vision model, optionally add the Hydra tagger,
+start the pipeline, try one image, caption a folder, review it. It
+assumes XenoTagger is installed and starts (see the main
+[README](../README.md) for the setup scripts).
 
-The vision model (VLM) step is written generically: XenoTagger works
-with any vision-capable GGUF model, whether picked from the built-in
-curated list or supplied manually. Pick whichever model fits the
-available GPU and intended captioning style.
+## 1. Launch
 
-## 1. Launch the application
+Run `run.cmd`. The web interface opens in your browser. On a fresh
+install:
 
-Run `run.cmd`. On first launch:
+- **Single image** and **Batch processing** are greyed out - they only
+  work while the pipeline runs, and nothing is set up yet. You start on
+  **Review**.
+- The status bar at the bottom reads `Pipeline: stopped`.
 
-- No llama.cpp backend is installed yet.
-- No vision model is selected.
-- The **Single image**, **Batch processing**, and **Models** tabs are
-  disabled (greyed out) until the app's first connectivity check
-  completes and confirms no usable server is reachable - this is
-  expected. **Review** and **Settings** remain available immediately.
-- The status bar at the bottom of the window reads `llama: not
-  installed` (or similar) and `Model: n/a`.
+## 2. Install llama.cpp
 
-## 2. Install a llama.cpp backend
+llama.cpp's `llama-server` is the program that runs the vision models.
 
 1. Open **Settings → [Llama](tab-settings-llama.md)**.
-2. Confirm **Server mode** is set to **Managed** (the default).
-3. In the backend dropdown, pick the build matching the GPU:
-   - **CUDA 13** - newest, most current Nvidia GPUs (default selection).
-   - **CUDA 12** - older Nvidia GPUs or drivers.
-   - **ROCm** - AMD GPUs.
-   - **CPU only** - no GPU, or GPU troubleshooting.
-4. Click **Install llama.cpp**. Progress is shown in the status row
-   below the dropdown.
-5. Wait for the row above the dropdown to read `Installed: <backend>
-   (<build>)`. **Start llama server** becomes clickable once installation
-   finishes.
+2. Leave **Server mode** on **Managed**.
+3. Pick the build for your graphics card in the dropdown: **CUDA 13**
+   for most Nvidia cards (the default), **CUDA 12** for older Nvidia
+   cards or drivers, **ROCm** for AMD, **CPU only** without a usable
+   GPU.
+4. Click **Install llama.cpp** and wait until the line above the
+   dropdown reads `Installed: ...`.
 
-Do not start the server yet - no model is selected.
+This adds a `llama` folder next to `run.cmd`.
 
-| Before installing | After installing |
-|---|---|
-| ![Repository folder before installing a backend](images/files-fresh.png) | ![Repository folder after installing a backend, showing the new llama folder](images/Files-complete.png) |
-
-Installing a backend adds a `llama\` folder to the repository root,
-holding the `llama-server.exe` build and its runtime files.
-
-## 3. Select a vision model
+## 3. Pick a vision model
 
 1. Open the **[Models](tab-models.md)** tab.
-2. Under **VLM model**, either:
-   - Click a row marked with a source of **Curated**, choose a **Quant**
-     (and, if applicable, **mmproj**) from the dropdowns, then click
-     **Download** to fetch it. Wait for the download status row to
-     clear; or
-   - Place a GGUF model file and its matching `mmproj` GGUF file in
-     their own folder under `webui/models/<folder>/`, then click
-     **Refresh** to detect them.
-3. Click the model's row in the table, confirm the **Quant** and
-   **mmproj** dropdowns show the intended files, then click **Set as
-   active model**. The button relabels to **Set as active model** only
-   once both files are available locally - while anything is still
-   curated-only, the same button reads **Download** instead.
-4. The table's **A** column marks the active model with a star once set.
+2. Click a llama-server row. Not sure which? **Gemma 4 26B-A4B** is
+   fast and works on most cards; see
+   [Which model?](tab-models.md#which-model) for the choice and which
+   quant fits your VRAM.
+3. Pick a **Quant** and click **Download**. The download runs in the
+   background with a progress bar; the files are several GB.
+4. When it's done, the button reads **Set as active model** - click it.
+   The row gets a ★ in the **A** column.
 
-![Models tab with a curated quant and mmproj queued for download, showing the progress bar](images/firstrun-models-downloading.png)
+<!-- shot: firstrun-models.png - Models tab, Gemma 26B-A4B row selected, Quant chosen, button "Set as active model" (or ★ just set + infotext) -->
+![Models tab with a model set as active](images/firstrun-models.png)
 
-![Models tab after Set as active model, showing the starred row and confirmation message](images/firstrun-models-activated.png)
+## 4. Optional: add Hydra (and Furrence2)
 
-## 4. Start the server
+Hydra tags images with e621 tags. The tags help the vision model with
+species, characters and details, and can go into the caption file
+themselves. Skip this step to start with plain captions.
 
-1. Click **Manage llama server** (Models tab) or return to **Settings →
-   Llama**.
-2. Click **Start llama server**.
-3. Confirm in the status bar at the bottom of the window:
-   - `llama: running`
-   - `Model:` shows the selected model's filename (not `n/a`).
-4. The **Single image**, **Batch processing**, and **Models** tabs
-   become clickable.
+1. Open **Settings → [Hydra](tab-settings-hydra.md)** and click
+   **Install Hydra dependencies**. It downloads several GB (PyTorch) and
+   takes a while.
+2. On the **Models** tab, click the Hydra row and **Download** (about
+   1GB).
 
-![Settings – Llama after a successful start, showing "llama-server is running." and the active model in the status bar](images/firstrun-llama-ready.png)
+Furrence2, a small captioner that writes from Hydra's tags, is set up
+the same way on **Settings → [Furrence2](tab-settings-furrence2.md)**.
 
-If the status bar instead reads `error`, check **Settings → Llama** for
-a message in the infotext row below the Start/Stop buttons, or the
-[Debuglog](tab-debuglog.md) tab (enable it first in **Settings →
-Debug**) for the server's own output.
+## 5. Set up and start the pipeline
 
-## 5. Verify with a single image
+1. Open **Settings → [Pipeline](tab-settings-pipeline.md)**. It starts
+   with llama-server set to **Run** and one variant, `default`, with a
+   general captioning prompt.
+2. If you did step 4: check **Run** in Hydra's box, and **Use tags** on
+   the llama variant, so the prompt gets Hydra's tags.
+3. Optionally set a **Trigger word** under **Output**. The **Preview**
+   below shows what a caption file will look like.
+4. Click **Start pipeline**. It saves your settings, loads Hydra (if
+   set to Run) and starts llama-server with your model. The first start
+   of a large model can take a minute.
+5. Every light turns 🟢, the status bar reads `Pipeline: started`, and
+   **Single image** and **Batch processing** can be opened.
 
-1. Open the **[Single image](tab-single-image.md)** tab.
-2. Upload one test image.
-3. Optionally enter a **Trigger word**.
-4. Click **Caption**. The button is replaced by **Interrupt** while the
-   request is in flight; the infotext bar below shows the current stage.
-5. Confirm a caption appears in the **Caption** box, and the infotext
-   bar reports completion (elapsed time, token count).
-6. Click **Save caption** to write a `.txt` file next to the source
-   image, confirming the round trip works end to end.
+<!-- shot: firstrun-pipeline.png - Settings → Pipeline right after Start: green lights for Hydra + llama-server, "Pipeline started: Hydra, llama-server." -->
+![Settings – Pipeline after Start](images/firstrun-pipeline.png)
 
-If the caption is empty, garbled, or the request times out, revisit the
-**[Llama](tab-settings-llama.md)** settings - in particular **Request
-timeout**, **Max tokens**, and the **Prompt template** - before
-continuing.
+If a light turns 🔴 or the start fails, the reason is shown under the
+buttons. More detail is in `webui\logs\app.log` and
+`webui\logs\llama-server.log`.
 
-## 6. (Optional) Enable Hydra tagging
+## 6. Try one image
 
-Hydra appends e621-style tags after the VLM caption. It runs in-process
-and competes with the vision model for GPU memory, so every step here is
-manual by design.
+1. Open the **[Single image](tab-single-image.md)** tab and drop in a
+   test image.
+2. Click **Caption**. The line below the buttons shows which step runs.
+3. One box per piece appears - Hydra's tags, the caption - and the
+   **Caption file (preview)** shows the finished caption file.
+4. Edit if you like, then **Save** to write `wolf.txt` and
+   `wolf.xtag.json` where you choose.
 
-1. Open **Settings → [Hydra](tab-settings-hydra.md)**.
-2. Click **Install Hydra dependencies**. This is a one-time, several-
-   hundred-MB Python package install.
-3. Open the **[Models](tab-models.md)** tab and click **Download Hydra
-   model (~1GB)** under the **Hydra model** section.
-4. Return to **Settings → Hydra** and click **Load Hydra model**.
-   - If the managed llama server is running and owned by this app, it is
-     stopped, Hydra is loaded, then the server is restarted so its
-     automatic GPU-layer sizing can adjust around Hydra's memory usage.
-5. Check **Enable Hydra tagging**.
-6. Click **Save settings**.
-7. Re-run the Single image test from step 5 - the Caption box should now
-   show the VLM caption followed by a line of e621 tags.
+If the caption is cut off, empty or takes forever, see the generation
+settings on [Settings – Llama](tab-settings-llama.md) - and keep **Let
+the model think before answering** off.
 
-![Settings – Hydra after install, download, load, and enable, showing "Hydra model loaded on cuda."](images/firstrun-hydra-ready.png)
-
-See [Settings – Hydra](tab-settings-hydra.md) for what each slider and
-filter does, and the [Hydra confidence & threshold FAQ](faq-hydra-setting.md)
-for a deeper explanation of the Confidence/Threshold sliders.
-
-## 7. Run a batch
+## 7. Caption a folder
 
 1. Open the **[Batch processing](tab-batch-processing.md)** tab.
-2. Enter (or **Browse...** to) a folder of images.
-3. Optionally set a **Trigger word**. Leave **Overwrite existing
-   captions** unchecked on a first run, so any pre-existing `.txt` files
-   are left alone.
-4. Click **Run batch**. The preview panel, **Last file processed**, and
-   **Last caption created** fields update as each image completes.
-5. Confirm a `.txt` file now exists next to each image in the folder.
+2. Enter a folder, or **Browse...** to it.
+3. Leave **Already captioned images** on **Only add what's missing**.
+4. Click **Run batch**. The preview shows each image as it's done, the
+   line below the buttons the progress and the time left.
 
-See the [batch sidecar & overwrite FAQ](faq-caption.md) for exactly what
-happens when `.txt`, `.txt.nlp`, or `.txt.tags` files already exist.
+Each image gets a `wolf.xtag.json` and a `wolf.txt` next to it:
 
-## 8. Review the results
+```
+wolf.png
+wolf.txt          <- the caption file your trainer reads
+wolf.xtag.json    <- the pieces it's made from
+```
 
-1. From the Batch processing tab, click **Send to Review** (enabled once
-   a valid directory is entered) - this switches to the Review tab and
-   scans the same folder automatically. Alternatively, open
-   **[Review](tab-review.md)** directly and click **Scan**.
-2. Step through images with **←** / **→** or by clicking a row in the
-   file table.
-3. Edit **Caption** and/or **Tags** as needed - edits save automatically
-   when navigating to another image.
-4. Use **Recaption** on any individual image to re-run just that one
-   through the VLM (and Hydra, if enabled).
+Running it again later only fills in what's missing - for example
+after you add a second llama variant.
 
-## Verification checklist
+## 8. Review
 
-- [ ] Backend installed (`Settings → Llama` shows `Installed: ...`)
-- [ ] A vision model is set active (Models tab shows a starred row)
-- [ ] Status bar shows `llama: running` and a real model filename
-- [ ] A single test image captions successfully and saves a `.txt` file
-- [ ] (Optional) Hydra dependencies installed, model downloaded, loaded, and enabled
-- [ ] A batch run produces `.txt` files for a whole folder
-- [ ] Review opens the same folder and shows the generated captions
+1. Click **Send to Review** on the Batch tab (or open
+   **[Review](tab-review.md)** and **Scan** the folder).
+2. Go through the images with **←** / **→** or the table.
+3. Fix what's wrong in the piece boxes and click **Save**, or **Delete**
+   a piece. **Recaption** captions one image again.
+
+## Checklist
+
+- [ ] Settings → Llama shows `Installed: ...`
+- [ ] The Models tab shows a ★ on your vision model
+- [ ] Settings → Pipeline: every light 🟢, status bar `Pipeline: started`
+- [ ] One image captions on the Single image tab
+- [ ] A folder gets `.txt` and `.xtag.json` files from Batch processing
+- [ ] Review shows that folder's captions
 
 ---
 

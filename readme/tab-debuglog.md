@@ -1,38 +1,35 @@
 # Debuglog tab
 
-Raw log output for troubleshooting. Hidden by default - enable it from
-[Settings – Debug](tab-settings-debug.md) and restart the app to make
-this tab appear.
+The app's log and llama-server's own output, live, for troubleshooting.
+Hidden by default - turn it on in [Settings – Debug](tab-settings-debug.md)
+and restart the app.
 
-![Debuglog tab overview](images/debuglog-overview.png)
+<!-- shot: debuglog.png - Debuglog tab with app log lines (a batch's per-image lines) and llama-server output -->
+![Debuglog tab](images/debuglog.png)
 
 ## App log
 
-![App log box](images/debuglog-python.png)
-
-The application's own log, newest entries at the top - the same lines
-as `webui\logs\app.log`, which is written whether or not this tab is on.
+The app's log, newest line at the top - the same lines as
+`webui\logs\app.log`, which is written whether or not this tab is on.
 How much detail it has: **Extended logging** in
 [Settings – Debug](tab-settings-debug.md).
 
 ## llama-server output
 
-![llama-server output box](images/debuglog-llama.png)
-
-Raw stdout/stderr from the managed `llama-server` process. Reads `n/a`
-when running in External mode, since there is no managed process to
-capture output from - check that server's own logs instead.
+What the llama-server XenoTagger started prints (also in
+`webui\logs\llama-server.log`), newest line at the top. Reads `n/a` when
+XenoTagger didn't start the server (External mode, or one that was
+already running) - check that server's own output instead.
 
 ## Clear
 
-**Clear** empties both boxes shown above (and the on-disk log files, for
-the managed server's log).
+**Clear** empties both boxes and both log files.
 
 ## Related
 
-- [Settings – Debug](tab-settings-debug.md) - the switch that makes this tab visible.
-- [Settings – Llama](tab-settings-llama.md) - server mode, which determines whether the llama-server box has content.
+- [Settings – Debug](tab-settings-debug.md) - the switch for this tab, and Extended logging.
+- [Settings – Llama](tab-settings-llama.md) - server mode, which decides whether there's llama-server output.
 
 ---
 
-[← Settings – Debug](tab-settings-debug.md) · [Manual home](README.md)
+[← Settings – Debug](tab-settings-debug.md) · [Manual home](README.md) · [CLI →](cli.md)

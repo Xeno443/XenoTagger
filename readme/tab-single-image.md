@@ -1,56 +1,67 @@
 # Single image tab
 
-Captions one image and shows the result before anything is written to
-disk. Use this tab to test a model, a prompt template, or a trigger word
-before committing to a full batch run.
+Captions one image with the pipeline and shows every piece before
+anything is written to disk. Use it to try out a model, a prompt variant
+or a trigger word before running a whole folder.
 
-This tab is disabled until a llama.cpp server is reachable - see
-[Settings – Llama](tab-settings-llama.md) and the
-[first run walkthrough](firstrun.md).
+The tab can only be opened while the pipeline is started and every
+backend in it is running - see [Settings – Pipeline](tab-settings-pipeline.md).
+Otherwise its label is greyed out, and if the pipeline stops while you're
+on it, you're moved to the Review tab.
 
-![Single image tab overview](images/single-image-overview.png)
+<!-- shot: single-overview.png - Single tab after a Caption with Hydra + two llama variants, all boxes filled, preview filled -->
+![Single image tab with a captioned image](images/single-overview.png)
 
-## Image panel
+## Image
 
-![Image upload panel](images/single-image-upload.png)
+Drop an image onto the **Image** panel, or click it to pick a file. Drop
+a new image onto one that's already loaded to replace it. A new image
+clears the previous result.
 
-Drop an image onto the panel, or click it to open a file picker.
-Uploading a new image clears any previous caption in this tab.
+## Caption, Interrupt and Save
 
-## Trigger word and Caption fields
+- **Caption** - runs the image through every step of the started
+  pipeline: the tagger first, then each captioner (every checked llama
+  variant). The line below the buttons shows which step is running.
+  While it runs, **Caption** turns into **Interrupt**: the first click
+  stops the current caption within a moment, a second click stops the
+  pipeline.
+- **Save** - asks where to save the caption and writes two files there:
+  `wolf.txt` (the caption file, as shown in the preview) and
+  `wolf.xtag.json` (the pieces it was made from). Pick the folder the
+  image lives in and give the `.txt` the image's name - the browser
+  never tells the app where an uploaded image came from. An existing
+  `wolf.xtag.json` there is replaced.
 
-![Trigger word and caption fields](images/single-image-fields.png)
+When it's done, the line below the buttons shows how long it took, and
+for llama captions the token count and speed. If a step failed or you
+interrupted it, whatever was made is still shown and can be saved.
 
-- **Trigger word** - prepended to the generated caption. Empty by
-  default. Pre-filled from the **Default trigger word** set on
-  [Settings – Captioning defaults](tab-settings-captioning-defaults.md),
-  but can be overridden per image without changing that default.
-- **Caption** - the model's output. Editable directly; changes here are
-  only written to disk after clicking **Save caption**.
+## Trigger word, pieces and preview
 
-## Actions
+<!-- shot: single-boxes.png - right column close-up: Trigger word, hydra box, two llama boxes with their labels, Caption file (preview) -->
+![Trigger word, piece boxes and preview](images/single-boxes.png)
 
-![Action buttons](images/single-image-actions.png)
-
-- **Caption** - sends the image to the vision model using the current
-  [Llama settings](tab-settings-llama.md) (prompt template, temperature,
-  top-p, max tokens, timeout) and, if enabled, the
-  [Hydra classifier](tab-settings-hydra.md). While running, this button
-  is replaced by **Interrupt**, which cancels the in-flight request.
-- **Save caption** - writes the current contents of the Caption field to
-  a `.txt` file next to the source image. Disabled until the Caption
-  field contains text.
-
-A status line below the buttons reports progress (e.g. `captioning...`,
-`tagging (Hydra)...`) while a request is running, then a summary
-(elapsed time, token count) once it completes.
+- **Trigger word** - put in front of every line of the caption file
+  (if the trigger word is switched on in Settings – Pipeline's Output).
+  Starts with the default from Settings – Pipeline. Empty means no
+  trigger word.
+- One box per piece - the tagger's tags, then one box per caption. The
+  label says which piece it is, the model that made it and when, e.g.
+  `llama-short · gemma-4-26B-A4B-it-UD-Q6_K_XL · 2026-12-05 15:56`.
+  Every box can be edited; an edited piece gets "(edited ...)" in its
+  label after saving. Empty a box to leave that piece out. The tags box
+  suggests e621 tags as you type.
+- **Caption file (preview)** - exactly what `wolf.txt` will contain,
+  updated as you edit. How the lines are put together (tags on their own
+  line or appended, separator, spaces or underscores) is set in
+  Settings – Pipeline's Output.
 
 ## Related
 
-- [Settings – Llama](tab-settings-llama.md) - prompt template and generation parameters used by **Caption**.
-- [Settings – Hydra](tab-settings-hydra.md) - enable/disable the tag-appending pass.
-- [Settings – Image resizing](tab-settings-image-resizing.md) - how the uploaded image is downscaled before being sent to the model.
-- [Settings – Captioning defaults](tab-settings-captioning-defaults.md) - where the default trigger word comes from.
+- [Settings – Pipeline](tab-settings-pipeline.md) - what runs, the Output settings and the caption files.
+- [Settings – Llama](tab-settings-llama.md) - generation settings and image resizing for llama captions.
+- [Review tab](tab-review.md) - the same piece boxes, for images already on disk.
 
 ---
 

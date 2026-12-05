@@ -70,21 +70,23 @@ you are connected to the internet and try again.
 Double-click **run.cmd** (for the graphical interface) or **cli.cmd**
 (for the command-line interface). Either one should now start normally.
 
-## Step 4: Reinstall image tagging support, if you use it
+## Step 4: Reinstall Hydra and Furrence2 support, if you use them
 
-If you use the optional Hydra tag classifier (Settings tab → Hydra
-sub-tab), its dependencies are stored inside the environment folder you
-just recreated, so they need to be reinstalled separately:
+Hydra and Furrence2 need extra packages (PyTorch and others) that are
+stored inside the environment folder you just recreated, so they need
+to be installed again:
 
 1. Launch XenoTagger (Step 3).
-2. Go to the **Settings** tab, then the **Hydra** sub-tab.
-3. If it shows "Dependencies: not installed", click **Install Hydra
-   dependencies** and wait for it to finish.
-4. The Hydra model file itself does not need to be re-downloaded - it
-   is stored outside the environment folder and was not affected.
+2. Go to the **Settings** tab, then the **Hydra** sub-tab. If it shows
+   "Dependencies: not installed", click **Install Hydra dependencies**
+   and wait for it to finish.
+3. If you use Furrence2: the **Furrence2** sub-tab, **Install
+   dependencies** (or **Reinstall dependencies**).
+4. Their model files don't need to be downloaded again - they're
+   stored outside the environment folder and weren't affected.
 
-If you do not use Hydra tagging, you can skip this step entirely -
-regular captioning works without it.
+If you use neither, skip this step - captioning with llama-server works
+without them.
 
 ## What is not affected
 
@@ -96,5 +98,5 @@ untouched:
 - All settings (Settings tab, including server and captioning options).
 - Downloaded AI vision models.
 - The installed llama.cpp server.
-- The downloaded Hydra model file (only its supporting packages need
-  reinstalling, per Step 4).
+- The downloaded Hydra and Furrence2 models (only their supporting
+  packages need reinstalling, per Step 4).

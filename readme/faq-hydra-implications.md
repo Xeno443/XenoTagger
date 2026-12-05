@@ -1,14 +1,15 @@
 # Hydra 3.5 tag classifier - configuration FAQ
 
-Notes on how the Hydra second-stage e621 tag classifier (`core/hydra_classifier.py`,
-Settings → Hydra) actually resolves confidence thresholds, tag caps, and
+Notes on how the Hydra e621 tagger (Settings → Hydra) actually resolves
+confidence thresholds, tag caps, and
 near-duplicate/nested tag families (e.g. `canine` + `dog` + `dobermann` firing
 together). Written up because the behavior isn't obvious from the option names
 alone.
 
 ## 1. Calibration metric (confidence threshold)
 
-`hydra_metric` (Settings → Hydra "Calibration metric", default `"f1.0@0.1"`)
+`hydra_metric` (Settings → Hydra's **Confidence** and **Threshold** sliders,
+default `"f0.5@0.1"` - Confidence is the `0.5`, Threshold the `0.1`)
 isn't a probability like `0.35`. It's a formula string that tells Hydra how to
 *pick* each tag's own threshold from its validation data.
 
@@ -27,19 +28,18 @@ Format: `(f|csi)<num>@<min_precision>`, or the literal word `"default"`.
   matter what score it'd otherwise get. This exists to stop a degenerate pick
   (e.g. threshold ≈ 0, "call everything positive") on labels with very few
   validation examples.
-- **`default`** - a shortcut for `f1.0@0.1`, which is also XenoTagger's own
-  default value.
+- **`default`** - Hydra's own shortcut for `f1.0@0.1`. XenoTagger's
+  default is the stricter `f0.5@0.1`.
 
 Practical effect: raising the `@` number (e.g. `f1.0@0.3`) tightens every
 tag's threshold - fewer tags, higher confidence in the ones that survive.
 Lowering it loosens things. Changing `beta` shifts precision vs. recall
-independently of that floor. It's recalculated on every caption (cheap), so
-edits take effect on the next caption with no Hydra reload needed.
+independently of that floor. Like every Hydra setting, a change applies from
+the next pipeline start.
 
 ## 2. Max tag count / top-k
 
-Already exposed: `hydra_max_tags` / Settings → Hydra "Max tags appended
-(0 = no cap)". It's a flat truncate-to-top-N by probability, applied last,
+`hydra_max_tags` / Settings → Hydra "Max tags (0 = no cap)". It's a flat truncate-to-top-N by probability, applied last,
 after thresholding and implications have already run. It's a single global
 cap across all tags, not a per-category top-k.
 

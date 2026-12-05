@@ -2,9 +2,19 @@
 
 A vibe-coded Gradio + CLI tool for captioning images for LoRA dataset preparation.
 Point it at a folder of images and it writes a `.txt` caption next to
-each one, using a local (or remote) llama.cpp vision model. An optional
-second pass with a RedRocket Hydra e621 tag classifier can fold in
-grounded e621-style tags alongside the caption.
+each one, made by a pipeline you set up:
+
+- a local (or remote) **llama.cpp** vision model, with as many named
+  prompts as you like - e.g. a long, a medium and a short caption per
+  image, one per line,
+- optionally the **RedRocket Hydra** e621 tagger, whose tags help the
+  vision model and can go into the caption file too,
+- optionally **Furrence2**, a small captioner that writes from Hydra's
+  tags.
+
+Every piece is kept per image, so you can add a prompt later, fix one
+caption by hand in the Review tab, or change how the caption file is put
+together, without captioning everything again.
 
 ## Install
 
@@ -52,14 +62,16 @@ This creates a `.venv\` using the systemwide Python.
 run.cmd
 ```
 
-(GUI) or `cli.cmd` (headless batch captioning). Both auto-detect
-whichever setup you used above.
+(GUI) or `cli.cmd` (headless batch captioning, see the
+[CLI page](readme/cli.md)). Both auto-detect whichever setup you used
+above.
 
 ## First launch
 
-XenoTagger requires a llama.cpp build and a vision-capable GGUF model to
-caption images. Both can be installed from within the app, from the
-Models and Settings tabs, after the first launch.
+XenoTagger needs a llama.cpp build and a vision-capable GGUF model to
+caption images. Both are installed from within the app (Settings → Llama
+and the Models tab) after the first launch; then Settings → Pipeline
+starts everything.
 
 For a full walkthrough of these steps, and a reference for every tab in
 the interface, see the [user manual](readme/README.md) - start with its
@@ -68,8 +80,10 @@ the interface, see the [user manual](readme/README.md) - start with its
 ## Models
 
 The Models tab offers a curated selection of vision models for download,
-including Gemma, Qwen3-VL, JoyCaption, and huihui-ai's abliterated
-lineage.
+including Gemma 4, Qwen (huihui-ai's abliterated versions) and
+JoyCaption. Recommended for captioning: **Gemma 4 26B-A4B** (fast, also
+on 8-16GB cards) and **Gemma 4 31B** (a bit more careful, slower) - see
+[Which model?](readme/tab-models.md#which-model).
 
 Any GGUF vision model can be used: place the model file and its matching
 `mmproj` file in a folder under `webui/models/`, then refresh the Models
@@ -86,5 +100,5 @@ tab to detect it.
   vision models at higher quality.
 - Sufficient disk space for models - vision GGUFs commonly run several GB
   each.
-- The optional Hydra tag classifier downloads its own ~1GB model and a
-  PyTorch install on demand; it is not required for basic captioning.
+- The optional Hydra tagger (~1GB model) and Furrence2 (1.6GB model)
+  install PyTorch on demand; neither is required for basic captioning.

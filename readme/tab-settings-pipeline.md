@@ -1,13 +1,16 @@
-# Settings - Pipeline
+# Settings – Pipeline
 
 The pipeline decides what happens to an image when you caption it: which
 tagger and captioners run, and how their output is put together into the
 caption file a trainer reads. [Single image](tab-single-image.md),
-[Batch processing](tab-batch-processing.md) and the command line all
-caption through the pipeline. [Review](tab-review.md) works without it,
-except for **Recaption**.
+[Batch processing](tab-batch-processing.md) and the [command line](cli.md)
+all caption through the pipeline. [Review](tab-review.md) works without
+it, except for **Recaption**.
 
 This is the first Settings sub-tab.
+
+<!-- shot: settings-pipeline.png - Settings → Pipeline, started: buttons + lights, Hydra box, llama box with three variants (long2/medium2/short2), Furrence2 box, Output, Preview -->
+![Settings – Pipeline](images/settings-pipeline.png)
 
 ## How a caption is made
 
@@ -81,7 +84,7 @@ settings stay on its own Settings sub-tab.
 
 - **Hydra** (tagger) - e621 tags. At most one tagger runs. Its tags go to
   every captioner that uses them, exactly as Hydra's own settings filter
-  them. See [Settings - Hydra](tab-settings-hydra.md).
+  them. See [Settings – Hydra](tab-settings-hydra.md).
 - **llama-server** (captioner) - a vision model. Its **variants** are
   named prompts: each variant with **Enable** checked writes its own
   caption, so one image can get a long, a medium and a short caption.
@@ -92,10 +95,10 @@ settings stay on its own Settings sub-tab.
   and possibly wrong: {tags}.` Unchecking removes that sentence again. If
   you wrote `{tags}` into your own wording, edit the prompt to remove it.
   **Add variant** adds a row, **Remove** deletes one. See
-  [Settings - Llama](tab-settings-llama.md).
+  [Settings – Llama](tab-settings-llama.md).
 - **Furrence2** (captioner) - writes one caption from the image and
   Hydra's tags, so it needs Hydra. Its caption length is on its own
-  sub-tab.
+  sub-tab. See [Settings – Furrence2](tab-settings-furrence2.md).
 
 Variant names become part of the piece names (`llama-long`), so they can
 only use letters, digits, `-` and `_`, and two variants can't share a name
@@ -187,6 +190,16 @@ alone tend to come out the same length:
 The tags help the model with details it would miss, but they can be
 wrong, and the model will often repeat a wrong tag.
 
+Two more things that show up in captions because of the prompt, not
+the model:
+
+- If the prompt says "If there is text in the image, quote it exactly",
+  add "otherwise do not mention text" - or many captions end with
+  "There is no text in the image.", which is noise for training.
+- Long captions tend to all start the same way ("A digital illustration
+  depicts ..."). A LoRA can pick that up as part of the style; something
+  like "Start with the subject, not with the art style or medium" helps.
+
 **Captions without tags in the file.** As above, but tag handling "Not
 written": the tags still help the prompts, and `wolf.txt` only has
 captions.
@@ -197,10 +210,11 @@ are, wrong ones included.
 
 ## Related
 
-- [Settings - Hydra](tab-settings-hydra.md) / [Settings - Llama](tab-settings-llama.md) - each backend's own settings.
+- [Settings – Llama](tab-settings-llama.md) / [Settings – Hydra](tab-settings-hydra.md) / [Settings – Furrence2](tab-settings-furrence2.md) - each backend's own settings.
+- [Models tab](tab-models.md) - which model llama-server runs.
 - [Review tab](tab-review.md) - edit or delete pieces image by image.
 - [Batch processing tab](tab-batch-processing.md) - caption a whole folder.
 
 ---
 
-[Manual home](README.md) · [Settings - Llama →](tab-settings-llama.md)
+[← Models tab](tab-models.md) · [Manual home](README.md) · [Settings – Llama →](tab-settings-llama.md)

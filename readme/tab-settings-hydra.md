@@ -1,110 +1,73 @@
 # Settings – Hydra
 
-Configures Hydra 3.5 (RedRocket), an optional in-process e621 tag
-classifier. When loaded and enabled, its output is appended after the
-vision model's caption, on its own line, for every caption generated
-across [Single image](tab-single-image.md),
-[Batch processing](tab-batch-processing.md), and
-[Review](tab-review.md)'s Recaption.
+Hydra 3.5 (RedRocket) is an e621 tagger: it looks at an image and lists
+e621 tags for it, each with how sure it is. In the pipeline it's the
+tagger - its tags become their own piece (`hydra`), go into the caption
+file (depending on Settings – Pipeline's Output), and are handed to the
+captioners: to every llama variant whose prompt contains `{tags}`, and
+always to Furrence2.
 
-Hydra runs in the same process as the app, not as a separate server, and
-competes with the vision model for GPU memory. Nothing here loads
-automatically as a side effect of another setting - installing,
-downloading, loading, and enabling are four separate, explicit steps.
+Whether Hydra runs is its **Run** checkbox in
+[Settings – Pipeline](tab-settings-pipeline.md); starting the pipeline
+loads it. This page sets it up and decides which tags it keeps.
 
-![Settings – Hydra overview](images/settings-hydra-overview.png)
+<!-- shot: settings-hydra.png - Settings → Hydra on a set-up install: status line, Model line + Show in Models, Install button greyed, Device, sliders, implications, filters, vocab -->
+![Settings – Hydra](images/settings-hydra.png)
 
-## Status and toggles
+## Setup
 
-![Status text and checkboxes](images/settings-hydra-toggles.png)
+- The status line says whether Hydra's dependencies are installed and
+  whether it's loaded (and on which device). Below it, **Model:** says
+  whether its model is downloaded; **Show in Models** opens the
+  [Models](tab-models.md) tab on Hydra's row, where you download it
+  (about 1GB).
+- **Install Hydra dependencies** - installs PyTorch and the other Python
+  packages Hydra needs. They aren't part of the base install and
+  download several GB. Greyed out once they're installed.
 
-A status line reports whether dependencies are installed, whether the
-model file is downloaded, and whether it is currently loaded (and on
-which device). On a fresh install this reads `Dependencies: not
-installed. Model: not downloaded. Not loaded.`
+## Device and tagging
 
-- **Autoload Hydra model on startup** - unchecked by default. When
-  checked, Hydra loads automatically the next time the app launches
-  (before the managed llama server autostarts, if that is also enabled,
-  so Hydra gets first pick of free GPU memory). Only interactive once
-  dependencies are installed and the model is downloaded.
-- **Enable Hydra tagging** - unchecked by default. Only controls whether
-  an *already-loaded* model is used when captioning; it does not load
-  one by itself. If checked with nothing loaded, tagging is silently
-  skipped and the vision-model caption is used on its own.
+All of these apply from the next pipeline start.
 
-## Install, load, unload
-
-![Install, load, and unload buttons](images/settings-hydra-buttons.png)
-
-- **Install Hydra dependencies** - installs the Python packages Hydra
-  needs (not part of the base install). A one-time step; disabled once
-  already installed.
-- **Load Hydra model** - loads the downloaded model into memory. If a
-  managed llama server owned by this app is currently running and Hydra
-  is set to load on CUDA, the server is stopped, Hydra is loaded, and
-  the server is restarted afterward so its automatic GPU-layer sizing
-  (`auto`) can adjust around Hydra's memory usage. Skipped if a
-  captioning job is currently active. Requires the model file - see
-  [Models](tab-models.md) → **Download Hydra model (~1GB)**.
-- **Unload Hydra model** - frees the memory Hydra is using. Required
-  before a device change takes effect.
-
-## Device and tagging behavior
-
-![Device radio and confidence/threshold sliders](images/settings-hydra-sliders.png)
-
-- **Device** - `CUDA` (default) or `CPU`. Only takes effect after an
-  explicit Unload followed by Load; changing it while Hydra is loaded
-  does nothing until then.
-- **Confidence** - default `0.5`, range `0.1`–`1.5`. Per-tag strictness:
-  lower values favor catching more tags (recall), higher values favor
-  fewer, more certain tags (precision).
-- **Threshold** - default `0.1`, range `0.0`–`0.5`. A hard safety floor,
-  independent of Confidence: a tag whose measured accuracy on Hydra's
-  own validation data falls below this value is never shown, no matter
-  how Confidence is set.
-
-  See the [Hydra confidence & threshold FAQ](faq-hydra-setting.md) for a
-  full explanation of how these two interact.
-- **Implications mode** - default `remove`. Controls how nested/related
-  e621 tag families (e.g. `canine` → `dog` → `dobermann`) are collapsed
-  or expanded in the output. See the
-  [Hydra implications FAQ](faq-hydra-implications.md) for what each mode
-  does and why `remove` is the default.
-
-## Filters
-
-![Exclude categories/tags and max tags fields](images/settings-hydra-filters.png)
-
-- **Exclude categories (space-separated)** - default `artist copyright
-  meta rating lore`. e621 tag categories dropped entirely from Hydra's
-  output; the default set is not useful for LoRA captioning.
-- **Exclude tags (space-separated)** - default empty. Individual tags to
-  always drop, regardless of category.
-- **Max tags appended (0 = no cap)** - default `0` (no limit). Caps how
-  many tags are appended after filtering, keeping only the highest-
-  probability ones if a limit is set.
+- **Device** - `CUDA` (default) or `CPU`. On CUDA, the pipeline loads
+  Hydra before llama-server, so llama-server sizes itself around it. If CUDA isn't available, it falls
+  back to the CPU.
+- **Confidence** - default `0.5`, range `0.1` to `1.5`. How strict
+  Hydra is per tag: lower gives more tags (and more wrong ones), higher
+  gives fewer, surer tags.
+- **Threshold** - default `0.1`, range `0.0` to `0.5`. A floor that
+  works separately from Confidence: a tag whose track record on Hydra's
+  own test data is worse than this is never kept. The
+  [confidence & threshold FAQ](faq-hydra-setting.md) explains how the
+  two work together.
+- **Implications mode** - default `remove`. What happens with tags that
+  imply each other (`canine` → `dog` → `dobermann`): with `remove`, only
+  the most specific one is kept. The other modes are explained in the
+  [implications FAQ](faq-hydra-implications.md).
+- **Exclude categories (space-separated)** - default
+  `artist copyright meta rating lore`. Whole e621 categories that are
+  dropped; the defaults aren't useful in LoRA captions.
+- **Exclude tags (space-separated)** - single tags that are always
+  dropped. Empty by default.
+- **Max tags (0 = no cap)** - default `0`. Keeps only the most certain
+  tags up to this number.
 
 ## Tag vocabulary
 
-![Tag vocabulary CSV field](images/settings-hydra-vocab.png)
-
-- **Tag vocabulary CSV** - default `webui/tags/e621.csv`. Supplies the
-  autocomplete list used by the **Tags** field on the
-  [Review](tab-review.md) tab. Deliberately the full e621 tag space, not
-  limited to tags Hydra itself can produce, so a tag neither model
-  caught can still be typed in by hand with autocomplete. Takes effect
-  on the next app restart, not immediately on Save.
-- **Browse...** - pick a different CSV file.
+- **Tag vocabulary CSV (Review tag autocomplete, restart to apply)** -
+  default `webui\tags\e621.csv`. The list of e621 tags the tags boxes on
+  the Single image and Review tabs suggest as you type. It's the whole
+  e621 tag list, not just the tags Hydra knows, so you can add any tag
+  by hand. **Browse...** picks another file. Applies after restarting
+  the app.
 
 ## Related
 
+- [Settings – Pipeline](tab-settings-pipeline.md) - turning Hydra on, Output settings for the tags.
 - [Hydra confidence & threshold FAQ](faq-hydra-setting.md)
 - [Hydra implications FAQ](faq-hydra-implications.md)
-- [Models tab](tab-models.md) - downloading the Hydra model file.
-- [Settings – Llama](tab-settings-llama.md) - the server Hydra's Load button may restart.
+- [Models tab](tab-models.md) - downloading Hydra's model.
 
 ---
 
-[← Settings – Llama](tab-settings-llama.md) · [Manual home](README.md) · [Settings – Image resizing →](tab-settings-image-resizing.md)
+[← Settings – Llama](tab-settings-llama.md) · [Manual home](README.md) · [Settings – Furrence2 →](tab-settings-furrence2.md)

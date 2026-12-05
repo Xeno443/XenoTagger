@@ -2,7 +2,8 @@
 
 Logging and the [Debuglog](tab-debuglog.md) tab.
 
-![Settings – Debug overview](images/settings-debug.png)
+<!-- shot: settings-debug.png - Settings → Debug: the two checkboxes with the Extended logging info text -->
+![Settings – Debug](images/settings-debug.png)
 
 The app always writes a log to `webui\logs\app.log`, started fresh on
 every launch (the run before is kept as `app.previous.log`). It holds the
@@ -37,4 +38,4 @@ the same details there.
 
 ---
 
-[← Settings – Captioning defaults](tab-settings-captioning-defaults.md) · [Manual home](README.md) · [Debuglog tab →](tab-debuglog.md)
+[← Settings – Furrence2](tab-settings-furrence2.md) · [Manual home](README.md) · [Debuglog tab →](tab-debuglog.md)
