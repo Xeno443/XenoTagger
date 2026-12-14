@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
@@ -48,7 +49,7 @@ DEFAULT_TAG_VOCAB_PATH = str(WEBUI_DIR / "tags" / "e621.csv")
 # not in a backend, so no backend has to import another one for it.
 MODELS_DIR = WEBUI_DIR / "models"
 
-APP_VERSION = "0.9.2-dev"
+APP_VERSION = "0.11.0-dev"
 
 
 def app_version() -> str:
@@ -257,10 +258,164 @@ class AppConfig:
     # also holds the two debug_* keys above).
     review_save_on_move: bool = False
 
+    # Remote-control API (webui/api, Settings -> API): routes under
+    # /xtapi/v1 on the UI's own port, this machine only. Read at app
+    # launch - changing either takes an app restart. api_key "" = no key
+    # (any program on this PC may call it); set, every request must send
+    # it ("Authorization: Bearer <key>" or "X-API-Key: <key>").
+    api_enabled: bool = False
+    api_key: str = ""
+    # Safety switch: may the API change the saved settings (POST settings,
+    # models/active)? Off: it can only run with what's saved. Applies on
+    # Save, no restart. The api_* keys themselves are never changed
+    # through the API.
+    api_allow_settings: bool = False
+    # Safety switch: may the API queue model downloads (models/download)?
+    # Applies on Save.
+    api_allow_downloads: bool = False
+
 
 # Keys that don't affect a started pipeline - changing one never asks for
 # a restart (ui.pipeline_status' restart_needed).
-NOT_PIPELINE_KEYS = ("review_save_on_move", "debug_tab_enabled", "debug_extended_logging")
+NOT_PIPELINE_KEYS = (
+    "review_save_on_move", "debug_tab_enabled", "debug_extended_logging",
+    "api_enabled", "api_key", "api_allow_settings", "api_allow_downloads",
+)
+# Keys that only take effect on the next app launch (Restart app).
+APP_RESTART_KEYS = ("debug_tab_enabled", "hydra_tag_vocab_path", "api_enabled", "api_key")
+
+
+# ------------------------------------------------------------------ allowed values
+
+@dataclass(frozen=True)
+class Limit:
+    """A setting's allowed values: a range (either end None = open) and/or
+    a fixed set of choices."""
+    minimum: float | None = None
+    maximum: float | None = None
+    choices: tuple = ()
+
+
+# The one place for what a setting may hold: the Settings fields take
+# their minimum/maximum and choices from here (sliders, number fields,
+# radios, dropdowns), and check_updates() - the API's settings check -
+# enforces the same. A setting not listed takes any value of its type
+# (free text, checkboxes).
+LIMITS: dict[str, Limit] = {
+    "server_mode": Limit(choices=("managed", "external")),
+    "server_port": Limit(1, 65535),
+    "context_size": Limit(1, None),
+    "temperature": Limit(0.0, 2.0),
+    "top_p": Limit(0.0, 1.0),
+    "max_tokens": Limit(1, None),
+    "repeat_penalty": Limit(1.0, 2.0),
+    "request_timeout": Limit(1, None),
+    "resize_target_mp": Limit(0.1, 4.0),
+    "snap_multiple": Limit(1, None),
+    "hydra_device": Limit(choices=("cuda", "cpu")),
+    "hydra_implications": Limit(choices=(
+        "preserve", "inherit", "constrain", "enforce", "remove",
+        "constrain-remove", "enforce-inherit", "enforce-constrain", "enforce-remove", "off",
+    )),
+    "hydra_max_tags": Limit(0, None),
+    "furrence2_length_min": Limit(1, None),
+    "furrence2_length_max": Limit(1, None),
+    "pipeline_tags_mode": Limit(choices=("own", "append", "none")),
+    "pipeline_tag_style": Limit(choices=("spaces", "underscores")),
+}
+# hydra_metric is "f<confidence>@<threshold>", edited as two sliders.
+HYDRA_CONFIDENCE = Limit(0.1, 1.5)
+HYDRA_THRESHOLD = Limit(0.0, 0.5)
+_HYDRA_METRIC_RE = re.compile(r"f([0-9]*\.?[0-9]+)@([0-9]*\.?[0-9]+)")
+
+# Keys no Settings field edits - the Models tab sets model_name/mmproj_name,
+# prompt_template only seeds llama's "default" variant (pipeline_variants).
+# check_updates refuses a change to them.
+NOT_EDITABLE_KEYS = ("model_name", "mmproj_name", "prompt_template")
+
+
+def range_kwargs(key: str) -> dict:
+    """LIMITS[key]'s range as minimum=/maximum= keywords for a number
+    field or slider (the ends that are set)."""
+    limit = LIMITS[key]
+    return {k: v for k, v in (("minimum", limit.minimum), ("maximum", limit.maximum)) if v is not None}
+
+
+def hydra_metric_values(metric: str) -> tuple[float, float] | None:
+    """(confidence, threshold) of an "f<c>@<t>" metric, or None."""
+    if (match := _HYDRA_METRIC_RE.fullmatch(metric.strip())) is not None:
+        return float(match.group(1)), float(match.group(2))
+    return None
+
+
+def _in_limit(value, limit: Limit) -> bool:
+    if limit.choices:
+        return value in limit.choices
+    return ((limit.minimum is None or value >= limit.minimum)
+            and (limit.maximum is None or value <= limit.maximum))
+
+
+def _limit_text(limit: Limit) -> str:
+    if limit.choices:
+        return "one of " + ", ".join(str(c) for c in limit.choices)
+    if limit.maximum is None:
+        return f"at least {limit.minimum:g}"
+    return f"between {limit.minimum:g} and {limit.maximum:g}"
+
+
+def _type_ok(default, value) -> bool:
+    if isinstance(default, bool):
+        return isinstance(value, bool)
+    if isinstance(default, int):
+        return isinstance(value, int) and not isinstance(value, bool)
+    if isinstance(default, float):
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return isinstance(value, type(default))
+
+
+def check_updates(cfg: AppConfig, updates: dict) -> tuple[AppConfig | None, list[str]]:
+    """Settings changes from outside the Settings page (the API): (the new
+    config, []) or (None, the problems). Checks what the Settings fields
+    allow: known keys, value types, LIMITS, the hydra_metric format and
+    ranges, furrence2's minimum not above its maximum; NOT_EDITABLE_KEYS
+    can't be changed. Backend ids and variant lists are checked by the
+    caller (it knows the backends). Floats given as whole numbers become
+    floats."""
+    defaults = asdict(AppConfig())
+    problems: list[str] = []
+    clean: dict = {}
+    for key, value in updates.items():
+        if key not in defaults:
+            problems.append(f"Unknown setting {key}.")
+            continue
+        if not _type_ok(defaults[key], value):
+            problems.append(f"{key} must be a {type(defaults[key]).__name__}.")
+            continue
+        if isinstance(defaults[key], float):
+            value = float(value)
+        if key in NOT_EDITABLE_KEYS and value != getattr(cfg, key):
+            problems.append(f"{key} isn't changed here" + (" - set the active model instead." if key != "prompt_template"
+                                                           else " - edit pipeline_variants instead."))
+            continue
+        if (limit := LIMITS.get(key)) and not _in_limit(value, limit):
+            problems.append(f"{key} must be {_limit_text(limit)}.")
+            continue
+        if key == "hydra_metric":
+            parsed = hydra_metric_values(value)
+            if parsed is None:
+                problems.append("hydra_metric must look like f0.5@0.1 (f<confidence>@<threshold>).")
+                continue
+            if not _in_limit(parsed[0], HYDRA_CONFIDENCE) or not _in_limit(parsed[1], HYDRA_THRESHOLD):
+                problems.append(f"hydra_metric: confidence must be {_limit_text(HYDRA_CONFIDENCE)}, "
+                                f"threshold {_limit_text(HYDRA_THRESHOLD)}.")
+                continue
+        clean[key] = value
+    if problems:
+        return None, problems
+    new = replace(cfg, **clean)
+    if new.furrence2_length_min > new.furrence2_length_max:
+        return None, ["furrence2_length_min can't be above furrence2_length_max."]
+    return new, []
 
 
 def pipeline_relevant(cfg: AppConfig) -> AppConfig:

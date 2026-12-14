@@ -119,6 +119,18 @@ def download_abort_all() -> None:
         _download_queue.clear()
 
 
+def download_snapshot() -> dict:
+    """The queue as plain data (the API's models/downloads): the current
+    download with its bytes so far, and the queued items' labels."""
+    with _download_lock:
+        current = None
+        if _download_current is not None:
+            item = _download_current
+            current = {"label": item.label, "source": item.source, "bytes": _download_current_bytes,
+                       "size_bytes": item.size_bytes}
+        return {"current": current, "queued": [i.label for i in _download_queue]}
+
+
 def _download_status_html() -> Optional[str]:
     """None means idle - nothing downloading, nothing queued - which the
     UI uses to hide the download-status row entirely rather than show an

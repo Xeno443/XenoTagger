@@ -17,7 +17,7 @@ from typing import Optional
 import gradio as gr
 
 from core import config as config_mod
-from core.config import AppConfig
+from core.config import LIMITS, AppConfig, range_kwargs
 from core.downloads import format_size
 from ui import state
 from ui.context import BuildContext
@@ -238,6 +238,12 @@ def _llama_install_button_label() -> str:
     return "Reinstall llama.cpp" if llama_installed_info() is not None else "Install llama.cpp"
 
 
+_SERVER_MODE_LABELS = {
+    "managed": "Managed: the pipeline starts and stops a local llama-server",
+    "external": "External: a llama-server you run yourself",
+}
+
+
 def collect_settings(
     server_mode, server_port, external_url, n_gpu_layers, context_size, extra_server_args,
     temperature, top_p, max_tokens, repeat_penalty_on, repeat_penalty, llama_thinking, request_timeout,
@@ -258,7 +264,8 @@ def collect_settings(
         top_p=float(top_p),
         max_tokens=int(max_tokens),
         repeat_penalty_on=bool(repeat_penalty_on),
-        repeat_penalty=min(2.0, max(1.0, float(repeat_penalty or 1.1))),
+        repeat_penalty=min(LIMITS["repeat_penalty"].maximum, max(LIMITS["repeat_penalty"].minimum,
+                                                                float(repeat_penalty or 1.1))),
         llama_thinking=bool(llama_thinking),
         request_timeout=int(request_timeout),
         resize_enabled=bool(resize_enabled),
@@ -285,10 +292,7 @@ def build(ctx: BuildContext):
         show_in_models_btn = model_status_row(ctx, BACKEND)
         with gr.Group():
             server_mode = gr.Radio(
-                choices=[
-                    ("Managed: the pipeline starts and stops a local llama-server", "managed"),
-                    ("External: a llama-server you run yourself", "external"),
-                ],
+                choices=[(_SERVER_MODE_LABELS[v], v) for v in LIMITS["server_mode"].choices],
                 value=cfg.server_mode,
                 label="Server mode",
                 elem_id="server-mode-radio",
@@ -314,14 +318,15 @@ def build(ctx: BuildContext):
                 with gr.Row(visible=False) as llama_install_status_row:
                     llama_install_status_text = gr.HTML(container=False)
                 server_port = gr.Number(
-                    label="Port (managed mode)", value=cfg.server_port, precision=0
+                    label="Port (managed mode)", value=cfg.server_port, precision=0, **range_kwargs("server_port")
                 )
                 with gr.Row():
                     n_gpu_layers = gr.Textbox(
                         label="GPU layers ('auto', 'all', or an exact number)",
                         value=cfg.n_gpu_layers,
                     )
-                    context_size = gr.Number(label="Context size", value=cfg.context_size, precision=0)
+                    context_size = gr.Number(label="Context size", value=cfg.context_size, precision=0,
+                                             **range_kwargs("context_size"))
                 extra_server_args = gr.Textbox(
                     label="Extra llama-server arguments", value=cfg.extra_server_args
                 )
@@ -332,16 +337,17 @@ def build(ctx: BuildContext):
 
         with gr.Group():
             with gr.Row():
-                temperature = gr.Slider(0.0, 2.0, value=cfg.temperature, label="Temperature")
-                top_p = gr.Slider(0.0, 1.0, value=cfg.top_p, label="Top-p")
-                max_tokens = gr.Number(label="Max tokens", value=cfg.max_tokens, precision=0)
+                temperature = gr.Slider(**range_kwargs("temperature"), value=cfg.temperature, label="Temperature")
+                top_p = gr.Slider(**range_kwargs("top_p"), value=cfg.top_p, label="Top-p")
+                max_tokens = gr.Number(label="Max tokens", value=cfg.max_tokens, precision=0,
+                                       **range_kwargs("max_tokens"))
             with gr.Row():
                 repeat_penalty_on = gr.Checkbox(
                     label="Repetition penalty (against captions that repeat themselves until Max tokens)",
                     value=cfg.repeat_penalty_on,
                 )
                 repeat_penalty = gr.Number(
-                    value=cfg.repeat_penalty, minimum=1.0, maximum=2.0, step=0.05, show_label=False,
+                    value=cfg.repeat_penalty, **range_kwargs("repeat_penalty"), step=0.05, show_label=False,
                 )
             # Off: newer llama.cpp turns a model's thinking mode on by
             # default, and the thinking eats Max tokens (AppConfig.llama_thinking).
@@ -350,7 +356,8 @@ def build(ctx: BuildContext):
                 value=cfg.llama_thinking,
             )
             request_timeout = gr.Number(
-                label="Request timeout (seconds)", value=cfg.request_timeout, precision=0
+                label="Request timeout (seconds)", value=cfg.request_timeout, precision=0,
+                **range_kwargs("request_timeout"),
             )
 
         # Image resizing only affects what's sent to llama-server - Hydra
@@ -361,12 +368,13 @@ def build(ctx: BuildContext):
                 value=cfg.resize_enabled,
             )
             resize_target_mp = gr.Slider(
-                0.1, 4.0, value=cfg.resize_target_mp, step=0.1,
+                **range_kwargs("resize_target_mp"), value=cfg.resize_target_mp, step=0.1,
                 label="Target resolution (megapixels)",
             )
             with gr.Row():
                 snap_enabled = gr.Checkbox(label="Scale to multiple of", value=cfg.snap_enabled)
-                snap_multiple = gr.Number(value=cfg.snap_multiple, precision=0, show_label=False)
+                snap_multiple = gr.Number(value=cfg.snap_multiple, precision=0, show_label=False,
+                                          **range_kwargs("snap_multiple"))
 
         # Bottom of the tab, right above the shared Save settings/Restart
         # app row (outside this Tabs() block - see ui.tab_settings).

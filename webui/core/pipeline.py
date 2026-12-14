@@ -42,13 +42,13 @@ from typing import Callable, Iterable, Iterator, Optional
 
 from . import xtag
 from .backend import Backend, BackendError, CaptionOutput, ImageInput, Interrupted, Tag
-from .config import AppConfig
+from .config import LIMITS, AppConfig
 from .lifecycle import load_order, load_with_coexistence
 
 log = logging.getLogger(__name__)
 
-TAGS_MODES = ("own", "append", "none")
-TAG_STYLES = ("spaces", "underscores")
+TAGS_MODES = LIMITS["pipeline_tags_mode"].choices  # ("own", "append", "none")
+TAG_STYLES = LIMITS["pipeline_tag_style"].choices  # ("spaces", "underscores")
 # process_file's modes for an image that already has pieces: make only
 # what's missing / redo the plan's pieces, keep the others.
 MODES = ("missing", "redo")

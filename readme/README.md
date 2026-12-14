@@ -56,6 +56,7 @@ whether the pipeline is started (`Pipeline: started`) and what's running.
 | [Llama](tab-settings-llama.md) | Managed or external llama-server, installing llama.cpp, generation settings, image resizing. |
 | [Hydra](tab-settings-hydra.md) | Installing Hydra, which tags it keeps. |
 | [Furrence2](tab-settings-furrence2.md) | Installing Furrence2, caption length. |
+| [API](api.md) | Remote control for scripts and other programs. |
 | [Debug](tab-settings-debug.md) | Extended logging, the Debuglog tab. |
 
 **Save settings** and **Restart app** at the bottom apply to all
@@ -65,6 +66,7 @@ restart it to apply changes.
 ## Without the web interface
 
 - [CLI](cli.md) - caption a folder from the command line (`cli.cmd`), and install everything without the web interface.
+- [API](api.md) - control the running app from scripts or other programs.
 
 ## FAQ
 

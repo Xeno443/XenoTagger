@@ -69,6 +69,25 @@ def operation_start(kind: str, label: str) -> None:
         _active_operation = _Operation(kind=kind, label=label)
 
 
+def operation_try_start(kind: str, label: str) -> Optional[str]:
+    """operation_blocked_by + operation_start in one step under the lock -
+    None when it started, else why not. For callers on several threads at
+    once (the API), where the check and the start must not be split."""
+    with operation_lock:
+        if blocked := operation_blocked_by():
+            return blocked
+        operation_start(kind, label)
+        return None
+
+
+def operation_set_label(label: str) -> None:
+    """Changes the running operation's status-bar label (an API batch
+    shows its progress there - it has no tab of its own)."""
+    with operation_lock:
+        if _active_operation is not None:
+            _active_operation.label = label
+
+
 def operation_end() -> None:
     global _active_operation
     with operation_lock:

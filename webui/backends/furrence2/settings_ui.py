@@ -18,6 +18,7 @@ from typing import Optional
 
 import gradio as gr
 
+from core.config import range_kwargs
 from ui import state
 from ui.context import BuildContext
 from ui.model_status import model_status_row
@@ -115,10 +116,12 @@ def build(ctx: BuildContext):
         with gr.Row():
             length_min = gr.Number(
                 label="Caption length, minimum", value=cfg.furrence2_length_min, precision=0,
+                **range_kwargs("furrence2_length_min"),
                 info="The prompt's length value is 60 + 2 per tag, kept between these two. Roughly words.",
             )
             length_max = gr.Number(
                 label="Caption length, maximum", value=cfg.furrence2_length_max, precision=0,
+                **range_kwargs("furrence2_length_max"),
                 info="Above ~200 it starts padding with filler. Set both equal for a fixed length.",
             )
 

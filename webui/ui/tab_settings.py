@@ -3,7 +3,8 @@ and the shared Save settings / Restart app row.
 
 Sub-tabs: Pipeline (ui/settings/pipeline.py) first, then one per backend
 in registry order (backends.BACKENDS - each backend's settings_ui module,
-loaded by Backend.settings_ui_module), then Debug. Every sub-tab module
+loaded by Backend.settings_ui_module), then API and Debug (both never
+gated). Every sub-tab module
 provides:
   - build(ctx) -> handle with tab, tab_label, tab_id, gated (disabled
     while a caption job runs) and save_inputs (its fields Save reads);
@@ -45,6 +46,7 @@ from ui.context import BuildContext
 from ui.downloads_queue import download_abort_all
 from ui.notify import notify
 from ui.operation import operation_force_abort, settings_subtabs_disabled, wait_for_operation_to_end
+from ui.settings import api as settings_api
 from ui.settings import debug as settings_debug
 from ui.settings import pipeline as settings_pipeline
 
@@ -216,7 +218,7 @@ def build(ctx: BuildContext):
     _subtabs.clear()
     _SETTINGS_SUBTAB_ID_BY_LABEL.clear()
     modules = [settings_pipeline] + [importlib.import_module(b.settings_ui_module) for b in BACKENDS] + [
-        settings_debug,
+        settings_api, settings_debug,
     ]
 
     with gr.Tab("Settings", id="settings") as settings_tab:

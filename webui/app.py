@@ -55,6 +55,11 @@ show stale buttons. _update_ui_status() recomputes every tab's Run/
 Interrupt state from _active_operation on the 2s status_timer and on
 page load, so any view self-corrects within one tick.
 
+The remote-control API (webui/api, Settings -> API) is mounted by main()
+after launch when cfg.api_enabled - its jobs share ui.operation's lock
+with the tabs, so they show in the status bar and Run buttons like a UI
+job.
+
 restart_app_ui (ui/tab_settings.py) doesn't block on a running job: it
 asks it to stop (operation_force_abort), waits for it to end, then shuts
 every backend down before os.execv replaces the process.
@@ -95,6 +100,7 @@ log = logging.getLogger("app")  # fixed name, not __name__ - which is "__main__"
                                   # refers to the right logger either way.
 
 _CAPTION_TABS = ("Single image", "Batch processing")
+_api_mounted = False  # set by main() - the status bar's "API: on"
 
 
 def _refresh_pipeline_ui(current_tab_label: str):
@@ -205,6 +211,8 @@ def get_status_text() -> str:
         ("Pipeline", pipeline_status.status_text(pipeline_status.snapshot())),
         ("Status", operation_status_text()),
     ]
+    if _api_mounted:
+        segments.append(("API", "on"))
     return " &nbsp;·&nbsp; ".join(f"{label}: {value}" for label, value in segments)
 
 
@@ -349,6 +357,7 @@ def _build_head() -> str:
 
 
 def main() -> None:
+    global _api_mounted
     if _ui_port_in_use():
         print(
             f"\nPort {UI_PORT} is already in use - XenoTagger is probably already running "
@@ -369,10 +378,18 @@ def main() -> None:
         atexit.register(backend.on_exit)
     demo = build_app()
     demo.queue()
-    demo.launch(
+    # With the API on, launch returns at once so its routes can join the
+    # FastAPI app Gradio runs (webui/api), then blocks like a plain launch.
+    api_on = cfg.api_enabled
+    fastapi_app, _, _ = demo.launch(
         server_port=UI_PORT, footer_links=[], css=ALL_CSS, inbrowser=True,
-        head=_build_head(),
+        head=_build_head(), prevent_thread_lock=api_on,
     )
+    if api_on:
+        from api import server as api_server
+        api_server.mount(fastapi_app, cfg, UI_PORT)
+        _api_mounted = True
+        demo.block_thread()
 
 
 if __name__ == "__main__":

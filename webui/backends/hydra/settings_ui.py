@@ -10,14 +10,13 @@ on Settings -> Pipeline, and the pipeline loads it.
 from __future__ import annotations
 
 import logging
-import re
 import threading
 from types import SimpleNamespace
 from typing import Optional
 
 import gradio as gr
 
-from core.config import AppConfig
+from core.config import HYDRA_CONFIDENCE, HYDRA_THRESHOLD, LIMITS, AppConfig, hydra_metric_values
 from ui import state
 from ui.context import BuildContext
 from ui.dialogs import browse_tag_vocab_file_ui
@@ -44,7 +43,7 @@ _hydra_install_running = False
 _hydra_install_announce: Optional[tuple[str, str]] = None
 
 
-_HYDRA_METRIC_RE = re.compile(r"f([0-9]*\.?[0-9]+)@([0-9]*\.?[0-9]+)")
+_DEVICE_LABELS = {"cuda": "CUDA", "cpu": "CPU"}
 
 
 def _hydra_metric_to_sliders(metric: str) -> tuple[float, float]:
@@ -53,9 +52,7 @@ def _hydra_metric_to_sliders(metric: str) -> tuple[float, float]:
     AppConfig.hydra_metric's literal default, which would go stale) for
     anything else (a hand-edited "csi..." string, "default", or garbage
     left over from before these sliders existed)."""
-    if (match := _HYDRA_METRIC_RE.fullmatch(metric.strip())) is not None:
-        return float(match.group(1)), float(match.group(2))
-    return 0.5, 0.1
+    return hydra_metric_values(metric) or (0.5, 0.1)
 
 
 def hydra_sliders_to_metric(confidence: float, threshold: float) -> str:
@@ -160,14 +157,14 @@ def build(ctx: BuildContext):
 
         with gr.Group():
             hydra_device = gr.Radio(
-                choices=[("CUDA", "cuda"), ("CPU", "cpu")],
+                choices=[(_DEVICE_LABELS[v], v) for v in LIMITS["hydra_device"].choices],
                 value=cfg.hydra_device,
                 label="Device",
             )
             _hydra_confidence_default, _hydra_threshold_default = _hydra_metric_to_sliders(cfg.hydra_metric)
             with gr.Row():
                 hydra_confidence = gr.Slider(
-                    minimum=0.1, maximum=1.5, step=0.05,
+                    minimum=HYDRA_CONFIDENCE.minimum, maximum=HYDRA_CONFIDENCE.maximum, step=0.05,
                     value=_hydra_confidence_default,
                     label="Confidence",
                     info=(
@@ -177,7 +174,7 @@ def build(ctx: BuildContext):
                     ),
                 )
                 hydra_threshold = gr.Slider(
-                    minimum=0.0, maximum=0.5, step=0.05,
+                    minimum=HYDRA_THRESHOLD.minimum, maximum=HYDRA_THRESHOLD.maximum, step=0.05,
                     value=_hydra_threshold_default,
                     label="Threshold",
                     info=(
@@ -188,11 +185,7 @@ def build(ctx: BuildContext):
                     ),
                 )
             hydra_implications = gr.Dropdown(
-                choices=[
-                    "preserve", "inherit", "constrain", "enforce", "remove",
-                    "constrain-remove", "enforce-inherit", "enforce-constrain",
-                    "enforce-remove", "off",
-                ],
+                choices=list(LIMITS["hydra_implications"].choices),
                 value=cfg.hydra_implications,
                 label="Implications mode",
             )
@@ -205,6 +198,7 @@ def build(ctx: BuildContext):
                 )
             hydra_max_tags = gr.Number(
                 label="Max tags (0 = no cap)", value=cfg.hydra_max_tags, precision=0,
+                minimum=LIMITS["hydra_max_tags"].minimum,
             )
 
         # Plain Row outside the Group, same reason as the Install button.

@@ -108,6 +108,12 @@ def _button_updates():
     )
 
 
+# The radios' labels; the values come from core.config.LIMITS (via pipeline).
+_TAGS_MODE_LABELS = {"own": "On their own line", "append": "Appended to every caption",
+                     "none": "Not written (only fed to captioners)"}
+_TAG_STYLE_LABELS = {"spaces": "Spaces (grey fur)", "underscores": "Underscores (grey_fur)"}
+
+
 def _updates_from_ui(start_at_launch, *values) -> dict:
     """AppConfig updates from the page's inputs (see save_inputs' order)."""
     n_run, n_var = len(BACKENDS), len(_VARIANT_BACKENDS)
@@ -333,16 +339,12 @@ def build(ctx: BuildContext):
         with gr.Column(variant="panel"):
             with gr.Row(equal_height=True):
                 tags_mode = gr.Radio(
-                    choices=[
-                        ("On their own line", "own"),
-                        ("Appended to every caption", "append"),
-                        ("Not written (only fed to captioners)", "none"),
-                    ],
+                    choices=[(_TAGS_MODE_LABELS[v], v) for v in pipeline.TAGS_MODES],
                     value=cfg.pipeline_tags_mode, label="Tag handling", scale=3,
                 )
                 separator = gr.Textbox(label="Tag separator", value=cfg.pipeline_tag_separator, scale=1, min_width=100)
                 style = gr.Radio(
-                    choices=[("Spaces (grey fur)", "spaces"), ("Underscores (grey_fur)", "underscores")],
+                    choices=[(_TAG_STYLE_LABELS[v], v) for v in pipeline.TAG_STYLES],
                     value=cfg.pipeline_tag_style, label="Tag style", scale=2,
                 )
         preview = gr.Textbox(label="Preview (made-up captions and tags)", lines=4, interactive=False)

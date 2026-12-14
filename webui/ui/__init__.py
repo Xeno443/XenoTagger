@@ -6,7 +6,9 @@ nor a backend outside its settings_ui.py ever imports anything from here.
 
 Layering: app -> ui -> backends -> core, never back up - except a
 backend's settings_ui.py, which may use the shared ui modules below
-(see backends/__init__.py).
+(see backends/__init__.py). The remote-control API (webui/api) sits
+between app and ui: it calls ui's shared modules (operation, state,
+pipeline_status, ...) and tab_tools' TOOLS; nothing here imports api.
 
 Import rules - keep the graph acyclic:
   - Nothing here imports app. It runs as __main__, so `import app` would
