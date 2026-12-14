@@ -171,12 +171,13 @@ def restart_app_ui() -> None:
     os.execv(sys.executable, [sys.executable] + sys.argv)
 
 
-def _save(values) -> bool:
+def _save(values) -> tuple[bool, list[str]]:
     """Applies and saves every sub-tab's values (each collect_settings()
     gets its own slice of `values`, in sub-tab order) on top of the
     current config - so fields no form covers (model_name/mmproj_name,
     set from the Models tab) carry over unchanged. Returns whether
-    anything changed."""
+    anything changed, and the variant names config.save adjusted
+    ("My Variant -> my_variant")."""
     updates: dict = {}
     i = 0
     for module, handle in _subtabs:
@@ -186,32 +187,55 @@ def _save(values) -> bool:
 
     with state.config_lock:
         old_cfg = state.current_cfg
-        state.current_cfg = replace(old_cfg, **updates)
-        config_mod.save(state.current_cfg)
+        submitted = replace(old_cfg, **updates)
+        state.current_cfg = config_mod.save(submitted)
+    renamed = [
+        f"{a['name']} -> {b['name']}"
+        for backend_id, rows in submitted.pipeline_variants.items()
+        for a, b in zip(rows, state.current_cfg.pipeline_variants.get(backend_id, []))
+        if isinstance(a, dict) and isinstance(b, dict) and a.get("name") != b.get("name")
+    ]
     logsetup.set_extended(state.current_cfg.debug_extended_logging)
     if state.current_cfg != old_cfg:
         log.info("Settings saved: %s", logsetup.changed_settings(old_cfg, state.current_cfg))
     else:
         log.info("Settings saved (unchanged)")
-    return state.current_cfg != old_cfg
+    if renamed:
+        log.info("Variant names adjusted: %s", ", ".join(renamed))
+    return state.current_cfg != old_cfg, renamed
 
 
 RESTART_TO_APPLY = "Settings saved. Restart the pipeline to apply them."
 
 
-def save_settings_ui(*values) -> str:
-    """Save settings' click target. A started pipeline keeps running with
-    the settings it started with - if this changed anything, say so."""
-    if _save(values) and pipeline.status().state == "started":
+def _with_renames(text: str, renamed: list[str]) -> str:
+    return f"{text} Variant names adjusted: {', '.join(renamed)}." if renamed else text
+
+
+def save_settings_ui(*values) -> tuple[str, bool]:
+    """Save settings' click target -> (infotext, whether variant names were
+    adjusted - then the Pipeline sub-tab reloads to show them). A started
+    pipeline keeps running with the settings it started with - if this
+    changed anything, say so."""
+    changed, renamed = _save(values)
+    if changed and pipeline.status().state == "started":
         notify(RESTART_TO_APPLY, level="warning")
-        return RESTART_TO_APPLY
-    return "Settings saved."
+        return _with_renames(RESTART_TO_APPLY, renamed), bool(renamed)
+    return _with_renames("Settings saved.", renamed), bool(renamed)
 
 
-def save_quietly_ui(*values) -> str:
+def save_quietly_ui(*values) -> tuple[str, bool]:
     """Save before Pipeline's Start/Restart - no "restart to apply"."""
-    _save(values)
-    return "Settings saved."
+    _, renamed = _save(values)
+    return _with_renames("Settings saved.", renamed), bool(renamed)
+
+
+def _reload_pipeline_ui(renamed: bool):
+    """After a Save that adjusted variant names: the Pipeline sub-tab's
+    fields from the saved config, so the list shows the names in use."""
+    if not renamed:
+        return tuple(gr.skip() for _ in _subtabs[0][1].load_outputs)
+    return settings_pipeline.load_values(state.current_cfg)
 
 
 def build(ctx: BuildContext):
@@ -236,20 +260,25 @@ def build(ctx: BuildContext):
             save_settings_btn = gr.Button("Save settings", variant="primary")
             restart_app_btn = gr.Button("Restart app")
         settings_infotext = gr.Textbox(show_label=False, container=False, interactive=False)
+        renamed_state = gr.State(False)  # did the last Save adjust variant names
 
         # _save slices these back apart per sub-tab, in this order.
         settings_inputs = [component for _, handle in _subtabs for component in handle.save_inputs]
+        pipeline_handle = _subtabs[0][1]
         # The pipeline refresh after Save puts "restart to apply" into
         # the status bar right away instead of on the next 8s tick.
-        ctx.after_pipeline_change(save_settings_btn.click(save_settings_ui, settings_inputs, [settings_infotext]))
+        ctx.after_pipeline_change(
+            save_settings_btn.click(save_settings_ui, settings_inputs, [settings_infotext, renamed_state])
+            .then(_reload_pipeline_ui, [renamed_state], pipeline_handle.load_outputs)
+        )
         restart_app_btn.click(restart_app_ui, [], [])
 
         # Pipeline's Start/Restart: save pending changes first.
-        pipeline_handle = _subtabs[0][1]
         for button, run in ((pipeline_handle.start_btn, settings_pipeline.start_ui),
                             (pipeline_handle.restart_btn, settings_pipeline.restart_ui)):
             ctx.after_pipeline_change(
-                button.click(save_quietly_ui, settings_inputs, [settings_infotext])
+                button.click(save_quietly_ui, settings_inputs, [settings_infotext, renamed_state])
+                .then(_reload_pipeline_ui, [renamed_state], pipeline_handle.load_outputs)
                 .then(run, [], pipeline_handle.status_outputs)
             )
 

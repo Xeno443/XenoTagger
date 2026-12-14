@@ -316,23 +316,33 @@ def settings_set(values: dict):
         _not_busy()
         with state.config_lock:
             old = state.current_cfg
-            new, problems = config_mod.check_updates(old, values)  # again: the config may have changed meanwhile
-            if new is None:
+            submitted, problems = config_mod.check_updates(old, values)  # again: the config may have changed meanwhile
+            if submitted is None:
                 raise HTTPException(400, " ".join(problems))
-            state.current_cfg = new
-            config_mod.save(new)
+            # save() returns what it wrote - variant names cleaned, as on Save settings.
+            state.current_cfg = new = config_mod.save(submitted)
+    renamed = [
+        {"backend": backend_id, "from": a["name"], "to": b["name"]}
+        for backend_id, rows in submitted.pipeline_variants.items()
+        for a, b in zip(rows if isinstance(rows, list) else [], new.pipeline_variants.get(backend_id, []))
+        if isinstance(a, dict) and isinstance(b, dict) and a.get("name") != b.get("name")
+    ]
     logsetup.set_extended(new.debug_extended_logging)
     changed = [f.name for f in dataclasses.fields(new) if getattr(old, f.name) != getattr(new, f.name)]
     if changed:
         log.info("API: settings saved: %s", logsetup.changed_settings(old, new))
         notify("Settings changed through the API - reload the page to see them.", level="info")
+    if renamed:
+        log.info("API: variant names adjusted: %s", ", ".join(f"{r['from']} -> {r['to']}" for r in renamed))
     snap = pipeline_status.refresh()
     return {
         "changed": changed,
         "restart_pipeline_needed": snap.restart_needed,
         "restart_app_needed": [k for k in changed if k in config_mod.APP_RESTART_KEYS],
-        # What would stop a start with these settings (e.g. a bad variant
-        # name) - saved anyway, as on the Pipeline page, which shows them too.
+        # Variant names config.save made valid ("My Variant" -> "my_variant").
+        "renamed_variants": renamed,
+        # What would stop a start with these settings - saved anyway, as on
+        # the Pipeline page, which shows them too.
         "plan_problems": list(pipeline.make_plan(new, BACKENDS).problems),
     }
 
@@ -409,8 +419,7 @@ def models_set_active(req: ModelRequest):
         with state.config_lock:
             updates, message = b.set_active(state.current_cfg, req.key, values)
             if updates is not None:
-                state.current_cfg = replace(state.current_cfg, **updates)
-                config_mod.save(state.current_cfg)
+                state.current_cfg = config_mod.save(replace(state.current_cfg, **updates))
     if updates is None:
         raise HTTPException(400, message)
     log.info("API: %s set active: %s", b.id, updates)

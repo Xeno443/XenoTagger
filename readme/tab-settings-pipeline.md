@@ -108,10 +108,14 @@ settings stay on its own Settings sub-tab.
   is the species, so its prompt gets no species line. Its caption length
   is on its own sub-tab. See [Settings – Furrence2](tab-settings-furrence2.md).
 
-Variant names become part of the piece names (`llama-long`), so they can
-only use letters, digits, `-` and `_`, and two variants can't share a name
-(case doesn't count). Anything that keeps the pipeline from starting is
-listed under the buttons with a ⚠.
+Variant names become part of the piece names (`llama-long`), so they're
+adjusted when you save: lowercase, every character other than letters,
+digits, `-` and `_` becomes `_`, and a name that's already taken gets
+`_2`, `_3`... For example "My Variant" is saved as `my_variant`. The
+message after saving says which names were adjusted. Renaming a variant
+makes its pieces new ones - the old pieces stay until you remove them.
+Anything that keeps the pipeline from starting is listed under the
+buttons with a ⚠.
 
 ## Output
 
