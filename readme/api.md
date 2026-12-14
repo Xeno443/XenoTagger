@@ -57,6 +57,13 @@ are refused.
   once) get `429`. Checking a batch's progress once a second is fine.
 - File and folder paths are paths on this PC, as you'd type them into
   the web interface.
+- **Logging**: every API call gets a line in `webui\logs\app.log`: what
+  was called, from where, and what came back, e.g.
+  `API: POST /xtapi/v1/batch from 127.0.0.1 -> 202 (6 images, mode missing)`.
+  Repeated progress checks with the same answer, and "too many requests"
+  refusals, aren't written every time. With **Extended logging**
+  (Settings – Debug) the full request and answer are logged too, without
+  image data and without the API key.
 
 With a key set, send it in one of these headers:
 

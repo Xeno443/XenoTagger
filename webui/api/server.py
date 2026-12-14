@@ -30,6 +30,7 @@ from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 
+from api.accesslog import AccessLog
 from core import config as config_mod
 
 log = logging.getLogger("app.api")
@@ -102,7 +103,7 @@ def build(api_key: str = "") -> FastAPI:
         dependencies=[Depends(guard)],
     )
     sub.include_router(routes.router)
-    return sub
+    return AccessLog(sub, PREFIX)  # every call logged (api.accesslog)
 
 
 def mount(app: FastAPI, cfg: config_mod.AppConfig, port: int) -> None:

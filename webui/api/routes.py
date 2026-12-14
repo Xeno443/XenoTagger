@@ -128,14 +128,14 @@ def pipeline_start():
     """Starts the pipeline with the saved settings. ok false: why not
     (problems in the settings, a model that didn't load)."""
     _not_busy()
-    log.info("API: pipeline start")
+    log.debug("API: pipeline start")
     return _progress(pipeline.start_pipeline(state.current_cfg, BACKENDS))
 
 
 @router.post("/pipeline/stop")
 def pipeline_stop():
     _not_busy()
-    log.info("API: pipeline stop")
+    log.debug("API: pipeline stop")
     return _progress(pipeline.stop_pipeline())
 
 
@@ -147,7 +147,7 @@ def pipeline_restart():
     _not_busy()
     if problems := pipeline.make_plan(state.current_cfg, BACKENDS).problems:
         raise HTTPException(409, "Not restarted - the saved settings can't start: " + " ".join(problems))
-    log.info("API: pipeline restart")
+    log.debug("API: pipeline restart")
     stopped = _progress(pipeline.stop_pipeline())
     started = _progress(pipeline.start_pipeline(state.current_cfg, BACKENDS))
     return {**started, "messages": stopped["messages"] + started["messages"]}
@@ -582,7 +582,7 @@ def tools_run(name: str, req: ToolRequest):
         raise HTTPException(400, result)
     summary = tool.summary(folder, result, dry=not req.apply, options=options)
     if req.apply:
-        log.info("API: Tools: %s in %s - %s", tool.title, folder, summary.replace("\n", " "))
+        log.info("API: Tools: %s in %s (%s) - %s", tool.title, folder, tool.describe(options), summary.replace("\n", " | "))
     return {"applied": req.apply, "changed": result.changed, "skipped": dict(result.skipped),
             "failed": [{"file": n, "error": e} for n, e in result.failed], "notes": dict(result.notes),
             "summary": summary}

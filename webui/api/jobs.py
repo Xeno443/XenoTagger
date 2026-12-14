@@ -112,7 +112,7 @@ def caption_image(image: Path | bytes, tags: Optional[str], trigger: str) -> Ima
                 f.write(image)
                 tmp = Path(f.name)
         source = tmp or image
-        log.info("API: caption %s%s", "upload" if tmp else source, " (tags sent)" if typed else "")
+        log.debug("API: caption %s%s", "upload" if tmp else source, " (tags sent)" if typed else "")
         if typed:
             typed["made"] = xtag.made_stamp()
         existing = {plan.tag_backend.id: typed["text"]} if typed else {}
@@ -162,7 +162,7 @@ def caption_file(image_path: Path, mode: str, trigger_word: Optional[str]) -> Fi
         trigger_word = saved_trigger  # None (no json yet) = the config's default
     _start("review", f"Recaptioning {image_path.name} (API)")
     try:
-        log.info("API: caption file %s (mode %s)", image_path, mode)
+        log.debug("API: caption file %s (mode %s)", image_path, mode)
         start = time.monotonic()
         r = pipeline.process_file(plan, image_path, trigger_word, mode, _stopper("review"))
         seconds = time.monotonic() - start
@@ -229,7 +229,7 @@ def start_batch(directory: Path, mode: str, trigger_word: Optional[str]) -> dict
     job = BatchJob(str(directory), mode, trigger_word, total)
     with _batch_lock:
         _batch = job
-    log.info("API: batch %s (mode %s, %d images)", directory, mode, total)
+    log.debug("API: batch %s (mode %s, %d images)", directory, mode, total)
 
     def progress_cb(i, total_, path, status, text, detail, outputs):
         with _batch_lock:

@@ -33,6 +33,8 @@ Rules (the module docstrings have the details):
 
 Modules:
   - server: the sub-app, the guard (key, origin, rate limit), mount().
+  - accesslog: one INFO line per call (who, what, outcome), the request
+    and response at DEBUG - without image data or the key.
   - jobs: running caption jobs under the operation lock (single image,
     one file, the background batch and its progress).
   - routes: the endpoints and their request/response shapes.
