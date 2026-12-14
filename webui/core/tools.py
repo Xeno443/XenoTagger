@@ -84,9 +84,11 @@ def check_folder(text: str) -> tuple[Optional[Path], str]:
 def _walk(paths: Iterable[Path], per_file: Callable[[Path, bool], Outcome], apply: bool,
           skip: Optional[set[Path]] = None) -> ToolResult:
     result = ToolResult()
+    run = "" if apply else "dry run: "
     for path in paths:
         if skip and path in skip:
             result.skipped[SHARED_NAME] += 1
+            log.debug("Tools: %s%s skipped - %s", run, path.name, SHARED_NAME)
             continue
         try:
             kind, detail = per_file(path, apply)
@@ -97,9 +99,12 @@ def _walk(paths: Iterable[Path], per_file: Callable[[Path, bool], Outcome], appl
             continue
         if kind == "skip":
             result.skipped[detail] += 1
+            log.debug("Tools: %s%s skipped - %s", run, path.name, detail)
         else:
             result.changed += 1
             result.notes.update(detail or [])
+            if not apply:
+                log.debug("Tools: dry run: %s would change%s", path.name, f" ({', '.join(detail)})" if detail else "")
     return result
 
 
@@ -370,6 +375,7 @@ def delete_jsons(folder: Path, apply: bool) -> ToolResult:
         no_txt = not _json_txt(path).is_file()
         if apply:
             path.unlink()
+            log.debug("Tools: deleted %s%s", path.name, " (its image has no .txt)" if no_txt else "")
         return "change", ["no .txt"] if no_txt else None
 
     return _walk(_jsons(folder), one, apply)

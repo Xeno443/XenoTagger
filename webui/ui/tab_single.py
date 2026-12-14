@@ -115,6 +115,7 @@ def run_single_ui(image_path, trigger_word: str, tags_text: str, made_before: Op
         return
     typed = _typed_tag_piece(plan, tags_text, made_before)
     if plan.tags_from_json and typed is None:
+        log.info("Single: caption refused - no tags typed in and %s isn't set to Run", plan.tag_backend.label)
         yield (f"Type or paste the tags first - {plan.tag_backend.label} isn't set to Run, "
                f"so it doesn't make them."), *_RESULT_NOOP, keep_tags, *no_controls
         return
@@ -122,6 +123,8 @@ def run_single_ui(image_path, trigger_word: str, tags_text: str, made_before: Op
     operation_start("single", "Single-image captioning")
     try:
         log.info("Single-image caption requested: %s%s", image_path, " (tags typed in)" if typed else "")
+        if typed:
+            log.debug("Single: typed-in tags: %s", typed["text"])
         running_state = (RUN_IDLE, COL_HIDDEN, COL_SHOWN, INTERRUPT_RESET)
         idle_state = (RUN_IDLE, COL_SHOWN, COL_HIDDEN, INTERRUPT_RESET)
         yield "Processing...", *_result_view(None, trigger_word), keep_tags, *running_state

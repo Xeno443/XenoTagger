@@ -66,10 +66,16 @@ class _Tool:
     """One section's Start: how to run it and how to word its summary."""
 
     def __init__(self, title: str, verb: str, past: str, noun: str,
-                 run: Callable[..., "ToolResult | str"], notes: Callable[..., list[str]] = lambda r, dry, *options: []):
+                 run: Callable[..., "ToolResult | str"], notes: Callable[..., list[str]] = lambda r, dry, *options: [],
+                 option_names: tuple = ()):
         self.title, self.verb, self.past, self.noun = title, verb, past, noun
         self.run = run  # (folder, apply, *options) -> ToolResult, or a str saying why not
         self.notes = notes  # (result, dry, *options) -> extra summary lines
+        self.option_names = option_names  # for the log, in the options' order
+
+    def describe(self, options: tuple) -> str:
+        """The options for the log: "first_is_trigger=True, overwrite=False"."""
+        return ", ".join(f"{n}={v!r}" for n, v in zip(self.option_names, options)) or "no options"
 
     def summary(self, folder, result: ToolResult, dry: bool, options: tuple = ()) -> str:
         if dry and not result.changed:
@@ -130,9 +136,11 @@ def _handon_notes(result: ToolResult, dry: bool, *options) -> list[str]:
 
 
 TOOLS = {
-    "import": _Tool("Import captions", "Import", "Imported", "caption", _run_import, _import_notes),
-    "rerender": _Tool("Rewrite .txt files", "Rewrite", "Rewrote", ".txt file", _run_rerender),
-    "remove": _Tool("Remove pieces", "Change", "Changed", "caption json", _run_remove, _remove_notes),
+    "import": _Tool("Import captions", "Import", "Imported", "caption", _run_import, _import_notes,
+                    ("first_is_trigger", "overwrite", "delete_txt")),
+    "rerender": _Tool("Rewrite .txt files", "Rewrite", "Rewrote", ".txt file", _run_rerender,
+                      option_names=("new_trigger",)),
+    "remove": _Tool("Remove pieces", "Change", "Changed", "caption json", _run_remove, _remove_notes, ("which",)),
     "broken": _Tool("Delete unreadable jsons", "Delete", "Deleted", "unreadable caption json",
                     lambda folder, apply: tools.delete_broken(folder, apply)),
     "handon": _Tool("Hand on a dataset", "Delete", "Deleted", "caption json",
@@ -155,6 +163,7 @@ def _plan_ui(key: str):
         if isinstance(result, str):
             return "", result
         text = tool.summary(folder, result, dry=True, options=options)
+        log.debug("Tools: %s dry run in %s (%s) - %s", tool.title, folder, tool.describe(options), text.replace("\n", " | "))
         if not result.changed:
             return "", text
         return f"{text}\n\n{BACKUP_WARNING}", "Waiting for confirmation..."
@@ -169,6 +178,7 @@ def _apply_ui(key: str):
         if not pending:
             return gr.update(), gr.update()
         if pending == CANCELLED:
+            log.info("Tools: %s cancelled in the confirmation popup", tool.title)
             return "Cancelled - nothing changed.", gr.update()
         folder, error = tools.check_folder(folder_text)
         if error:
@@ -186,7 +196,7 @@ def _apply_ui(key: str):
         if isinstance(result, str):
             return result, gr.update()
         text = tool.summary(folder, result, dry=False, options=options)
-        log.info("Tools: %s in %s - %s", tool.title, folder, text.replace("\n", " "))
+        log.info("Tools: %s in %s (%s) - %s", tool.title, folder, tool.describe(options), text.replace("\n", " | "))
         return text, _remove_choices(folder_text, remove_choice)
     return apply
 
