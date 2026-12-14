@@ -46,6 +46,9 @@ class BatchResult:
     # wolf.xtag.json).
     conflicts: list[Path] = field(default_factory=list)
     errors: list[tuple[Path, str]] = field(default_factory=list)
+    # Skipped because they have a wolf.txt that XenoTagger didn't make
+    # (counted in skipped too) - Tools imports those.
+    own_captions: int = 0
 
 
 def find_images(directory: Path) -> list[Path]:
@@ -110,6 +113,7 @@ def run_batch(
             detail = "; ".join(f"{piece}: {out.note}" for piece, out in r.image.outputs.items() if out.note)
         elif r.status == "skipped":
             result.skipped += 1
+            result.own_captions += r.reason == pipeline.OWN_CAPTION_REASON
             detail = r.reason
         elif r.status == "failed":
             result.failed += 1

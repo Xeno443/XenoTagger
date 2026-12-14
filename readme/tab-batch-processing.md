@@ -16,26 +16,32 @@ backend in it is running - see [Settings – Pipeline](tab-settings-pipeline.md)
 - **Directory of images** - the folder to caption. Type or paste a path,
   or click **Browse...**. Subfolders are not included. PNG, JPG, JPEG,
   WEBP and BMP images are captioned.
-- **Trigger word** - for the images this run gives a trigger word (see
-  below). Starts with the default from Settings – Pipeline. Empty means
-  no trigger word.
+- **Trigger word** - starts with the default from Settings – Pipeline.
+  Filled in, it becomes the trigger word of every image in the run.
+  Empty, **Only add what's missing** keeps each image's own trigger word
+  and **Redo this pipeline's pieces** removes it.
 - **Already captioned images** - what to do with images that already
   have pieces. Always starts on the first choice:
   - **Only add what's missing** - makes only the pieces an image doesn't
     have yet: a new image, a variant you added since, a piece that
-    failed last time, a run you interrupted. Images that are complete
-    are skipped. An image keeps the trigger word it already has.
+    failed last time, a run you interrupted. Nothing that's there is
+    overwritten. Images that are complete are skipped.
   - **Redo this pipeline's pieces, keep the others** - makes every piece
     of the current pipeline again and keeps pieces made by something
-    that isn't in the pipeline any more. Uses this run's trigger word.
-  - **Delete all pieces and start over** - each image gets only what
-    the current pipeline makes.
+    that isn't in the pipeline any more.
+
+  Whether the tags are made again depends on Hydra: set to **Run**, it's
+  part of the pipeline, so "Redo" gives new tags too. Not set to Run, the
+  tags already in each image's `wolf.xtag.json` are used as they are - so
+  "Redo" with Hydra off gives new captions from the same tags. An image
+  without tags then fails the steps that need them. More detail:
+  [images that already have captions](tab-settings-pipeline.md#images-that-already-have-captions).
 
   An image with a `wolf.txt` but no `wolf.xtag.json` has a caption made
-  outside XenoTagger (by hand, another tool, XenoTagger v0.8). Only
-  **Delete all pieces and start over** touches it; the other two skip
-  it. The same goes for a `wolf.xtag.json` that can't be read. More
-  detail: [images that already have captions](tab-settings-pipeline.md#images-that-already-have-captions).
+  outside XenoTagger (by hand, another tool, XenoTagger v0.8) and is
+  always skipped - the summary at the end counts them. The same goes for
+  a `wolf.xtag.json` that can't be read. The Tools tab takes care of
+  both.
 
 Two images with the same name and different extensions (`wolf.png` and
 `wolf.jpg`) would share their caption files, so both are skipped - rename
@@ -47,8 +53,7 @@ one of them.
   **Interrupt**: the first click stops the current caption within a
   moment and ends the run, a second click stops the pipeline. With
   **Only add what's missing**, the pieces already made for the
-  interrupted image are kept; the other two choices leave that image as
-  it was.
+  interrupted image are kept; "Redo" leaves that image as it was.
 - **Send to Review** - opens the [Review](tab-review.md) tab on the same
   folder. Works any time the folder exists, also during or without a
   run.

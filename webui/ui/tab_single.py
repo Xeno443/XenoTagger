@@ -1,7 +1,14 @@
 """Single image tab - one uploaded image through the started pipeline
-(core.pipeline.caption_pieces): a trigger box, one box per piece made and
-a read-only wolf.txt preview - Review's per-piece boxes for an image that
-isn't on disk.
+(core.pipeline.caption_pieces): a trigger box, a tags box, one box per
+caption made and a read-only wolf.txt preview - Review's per-piece boxes
+for an image that isn't on disk.
+
+The tags box is fixed (built once, never hidden, outside the render) and
+is both input and output: filled before Caption, its tags are used and
+the tagger doesn't run on the image; empty, the tagger makes them and they
+appear in it - or, with no tagger set to Run, Caption asks for tags first
+(when a step needs them). Edited after a run, the next Caption remakes the
+captions from the edited tags. A new image empties it.
 
 The result (made_state) is {"cfg", "loaded"}: the config the pipeline
 started with (the preview and Save render with it, like a Batch run) and
@@ -20,7 +27,7 @@ are a gr.render triggered only by version_state; their values never go
 into a State. Save and the preview are wired inside the render with the
 boxes as inputs (the fixed trigger box too); the preview listens to
 .input/.blur, which a re-render doesn't fire. interactive=True explicitly,
-concurrency_limit=1. The tagger's box has elem_id "single_tags_box" for
+concurrency_limit=1. The tags box has elem_id "single_tags_box" for
 static/tag_autocomplete.js.
 """
 
@@ -38,7 +45,7 @@ from typing import Optional
 import gradio as gr
 
 from backends import BACKENDS
-from core import pipeline, review
+from core import pipeline, review, xtag
 from core.review import Loaded
 from ui import pipeline_status, state
 from ui.context import BuildContext
@@ -52,7 +59,10 @@ from ui.operation import run_controls_update as run_controls_update_for
 log = logging.getLogger("app")  # fixed name, see app.py
 
 _versions = itertools.count(1)  # fresh values for version_state
-_TAGGERS = {b.id for b in BACKENDS if b.role == "tagger"}
+# The tag piece shown in the fixed tags box (the registry's tagger - also
+# where tags typed in go when no tagger runs, see Plan.tag_backend).
+_TAG_PIECE = next((b.id for b in BACKENDS if b.role == "tagger"), None)
+_TYPED_MODEL = "typed in"  # "model" of a tag piece that came from the tags box
 _SAVE_ON = gr.update(interactive=True)
 _SAVE_OFF = gr.update(interactive=False)
 _RESULT_NOOP = (gr.update(), gr.update(), gr.update(), gr.update())  # made, version, preview, Save
@@ -73,39 +83,60 @@ def _result_view(made: Optional[dict], trigger: str) -> tuple:
     return made, next(_versions), _preview(made, trigger, texts), _SAVE_ON
 
 
-def run_single_ui(image_path, trigger_word: str):
+def _typed_tag_piece(plan, tags_text: str, made: Optional[dict]) -> Optional[dict]:
+    """The tag piece's json entry for tags from the tags box (None: box
+    empty or nothing uses tags). Unchanged since the last result: that
+    piece as it was (Hydra's stays Hydra's); otherwise typed in now."""
+    names = pipeline.text_to_tags(tags_text or "")
+    if not names or plan.tag_backend is None:
+        return None
+    text = pipeline.tags_to_text(names)
+    previous = made["loaded"].pieces.get(plan.tag_backend.id) if made else None
+    if previous is not None and previous["text"] == text:
+        return dict(previous)
+    return {"text": text, "made": xtag.made_stamp(), "model": _TYPED_MODEL}
+
+
+def run_single_ui(image_path, trigger_word: str, tags_text: str, made_before: Optional[dict]):
     """Caption's click. Outputs: infotext, made_state, version_state,
-    preview, Save, then Caption/Interrupt's four run controls."""
+    preview, Save, tags box, then Caption/Interrupt's four run controls."""
     no_controls = (gr.update(), gr.update(), gr.update(), gr.update())
+    keep_tags = gr.update()
     blocked = operation_blocked_by()
     if blocked:
-        yield blocked, *_RESULT_NOOP, RUN_BUSY, gr.update(), gr.update(), gr.update()
+        yield blocked, *_RESULT_NOOP, keep_tags, RUN_BUSY, gr.update(), gr.update(), gr.update()
         return
     if not image_path:
-        yield "Please choose an image first.", *_RESULT_NOOP, *no_controls
+        yield "Please choose an image first.", *_RESULT_NOOP, keep_tags, *no_controls
         return
     plan = pipeline.running_plan()
     if plan is None:
-        yield "Start the pipeline first (Settings -> Pipeline).", *_RESULT_NOOP, *no_controls
+        yield "Start the pipeline first (Settings -> Pipeline).", *_RESULT_NOOP, keep_tags, *no_controls
+        return
+    typed = _typed_tag_piece(plan, tags_text, made_before)
+    if plan.tags_from_json and typed is None:
+        yield (f"Type or paste the tags first - {plan.tag_backend.label} isn't set to Run, "
+               f"so it doesn't make them."), *_RESULT_NOOP, keep_tags, *no_controls
         return
 
     operation_start("single", "Single-image captioning")
     try:
-        log.info("Single-image caption requested: %s", image_path)
+        log.info("Single-image caption requested: %s%s", image_path, " (tags typed in)" if typed else "")
         running_state = (RUN_IDLE, COL_HIDDEN, COL_SHOWN, INTERRUPT_RESET)
         idle_state = (RUN_IDLE, COL_SHOWN, COL_HIDDEN, INTERRUPT_RESET)
-        yield "Processing...", *_result_view(None, trigger_word), *running_state
+        yield "Processing...", *_result_view(None, trigger_word), keep_tags, *running_state
 
         # caption_pieces blocks, so it runs in a worker thread; on_stage
         # reaches this generator through the queue, so the infotext can
         # show which step is running.
         q: "queue.Queue" = queue.Queue()
         result_holder = {}
+        existing = {plan.tag_backend.id: typed["text"]} if typed else {}
 
         def worker():
             try:
                 result_holder["result"] = pipeline.caption_pieces(
-                    plan, image_path,
+                    plan, image_path, existing,
                     should_stop=lambda: operation_should_stop("single") or bool(pipeline_status.snapshot().not_ready),
                     on_stage=q.put,
                 )
@@ -118,11 +149,11 @@ def run_single_ui(image_path, trigger_word: str):
         thread = threading.Thread(target=worker, daemon=True)
         thread.start()
         while (stage := q.get()) is not None:
-            yield f"{stage}...", *_RESULT_NOOP, *no_controls
+            yield f"{stage}...", *_RESULT_NOOP, keep_tags, *no_controls
         thread.join()
 
         if "error" in result_holder:
-            yield f"Captioning failed: {result_holder['error']}", *_RESULT_NOOP, *idle_state
+            yield f"Captioning failed: {result_holder['error']}", *_RESULT_NOOP, keep_tags, *idle_state
             return
         result = result_holder["result"]
         elapsed = f"{time.monotonic() - start:.1f}s"
@@ -140,13 +171,17 @@ def run_single_ui(image_path, trigger_word: str):
         summary = pipeline.timing_summary(result)
         log.info("Single: %s after %s%s", outcome, elapsed, f" - {summary}" if summary else "")
         # Whatever was made is shown (and can be saved), even after an
-        # interrupt or a failed step.
+        # interrupt or a failed step. Typed-in tags are part of the result.
         made = None
         if result.new:
-            order = pipeline.piece_order(plan.cfg, plan.registry, result.new)
-            pieces = {p: pipeline.piece_data(plan, result, p) for p in order}
+            made_ids = result.new + ([plan.tag_backend.id] if typed else [])
+            order = pipeline.piece_order(plan.cfg, plan.registry, made_ids)
+            pieces = {p: (typed if typed and p == plan.tag_backend.id else pipeline.piece_data(plan, result, p))
+                      for p in order}
             made = {"cfg": plan.cfg, "loaded": Loaded("json", (trigger_word or "").strip(), pieces)}
-        yield status, *_result_view(made, trigger_word), *idle_state
+        tag_piece = plan.tag_backend.id if plan.tag_backend else None
+        tags_out = result.pieces.get(tag_piece, "") if tag_piece else keep_tags
+        yield status, *_result_view(made, trigger_word), tags_out, *idle_state
     finally:
         operation_end()
 
@@ -157,24 +192,31 @@ def interrupt_single_ui():
 
 def clear_single_result_ui(trigger_word: str) -> tuple:
     """Wired to the image box's .upload() and .clear() - a new image or an
-    emptied slot, so a stale result never lingers next to it. Not
-    .change(): that also fired when switching back to the tab, wiping the
-    result of the still-loaded image. (A drop onto a loaded image is a
-    clear + upload - see static/image_drag_replace.js.)"""
-    return "", *_result_view(None, trigger_word)
+    emptied slot, so a stale result never lingers next to it, and the tags
+    box empties (the last image's tags must not be reused for this one).
+    Not .change(): that also fired when switching back to the tab, wiping
+    the result of the still-loaded image. (A drop onto a loaded image is a
+    clear + upload - see static/image_drag_replace.js.) Outputs:
+    result_outputs, then the tags box."""
+    return "", *_result_view(None, trigger_word), ""
 
 
 def _handlers(made: Optional[dict], keys: list[str]):
     """Made per render: they close over the shown result and the rendered
-    box keys, and take the boxes' values as their last arguments."""
+    box keys, and take the tags box's value, then the boxes' values, as
+    their last arguments. The tags box counts for the result's tag piece
+    (a result without one has nothing to edit there)."""
 
-    def texts_of(values) -> dict[str, Optional[str]]:
-        return dict(zip(keys, values))
+    def texts_of(tags, values) -> dict[str, Optional[str]]:
+        texts = dict(zip(keys, values))
+        if _TAG_PIECE is not None:
+            texts[_TAG_PIECE] = tags
+        return texts
 
-    def preview(trigger, *values):
-        return _preview(made, trigger, texts_of(values))
+    def preview(trigger, tags, *values):
+        return _preview(made, trigger, texts_of(tags, values))
 
-    def save(image_path, trigger, *values):
+    def save(image_path, trigger, tags, *values):
         """Outputs: infotext, made_state, version_state, preview, Save."""
         if made is None or not image_path:
             return "Nothing to save.", *_RESULT_NOOP
@@ -183,7 +225,8 @@ def _handlers(made: Optional[dict], keys: list[str]):
             log.info("Single: save cancelled")
             return "Save cancelled.", *_RESULT_NOOP
         try:
-            result = review.save_new(txt_path, made["cfg"], BACKENDS, made["loaded"], trigger or "", texts_of(values))
+            result = review.save_new(txt_path, made["cfg"], BACKENDS, made["loaded"], trigger or "",
+                                     texts_of(tags, values))
         except OSError as exc:
             log.warning("Single: could not save %s: %s", txt_path, exc)
             return f"Not saved: {exc}", *_RESULT_NOOP
@@ -219,6 +262,11 @@ def build(ctx: BuildContext):
                 )
             with gr.Column():
                 single_trigger = gr.Textbox(label="Trigger word", value=cfg.trigger_word)
+                single_tags = gr.Textbox(
+                    label="Tags", lines=2, max_lines=20, elem_id="single_tags_box",
+                    placeholder="Type or paste tags, comma-separated - or leave empty and Hydra "
+                                "makes them (when it's set to Run).",
+                )
 
                 # concurrency_limit=1: two renders at once leave both
                 # renders' listeners alive - doubled events.
@@ -228,18 +276,20 @@ def build(ctx: BuildContext):
                     boxes: list[gr.Textbox] = []
                     if made is not None:
                         for piece, data in made["loaded"].pieces.items():
+                            if piece == _TAG_PIECE:
+                                continue  # shown in the fixed tags box
                             boxes.append(gr.Textbox(
                                 value=data["text"], label=review.piece_label(piece, data),
                                 lines=2, max_lines=20, interactive=True,
-                                elem_id="single_tags_box" if piece in _TAGGERS else None,
                             ))
                             keys.append(piece)
                     h = _handlers(made, keys)
-                    for box in (single_trigger, *boxes):
+                    inputs = [single_trigger, single_tags, *boxes]
+                    for box in inputs:
                         # Not .change - a re-render fires that too (see tab_review).
-                        box.input(h.preview, [single_trigger, *boxes], [late.preview], trigger_mode="always_last")
-                        box.blur(h.preview, [single_trigger, *boxes], [late.preview])
-                    late.save_btn.click(h.save, [single_image, single_trigger, *boxes], late.result_outputs)
+                        box.input(h.preview, inputs, [late.preview], trigger_mode="always_last")
+                        box.blur(h.preview, inputs, [late.preview])
+                    late.save_btn.click(h.save, [single_image, *inputs], late.result_outputs)
 
                 single_preview = gr.Textbox(label="Caption file (preview)", interactive=False, lines=2)
         # Confirmed live: a Row of exactly two plain gr.Column()s (no
@@ -271,10 +321,13 @@ def build(ctx: BuildContext):
         late.result_outputs = result_outputs
         run_controls = [single_run_btn, single_run_col, single_interrupt_col, single_interrupt_btn]
 
-        single_run_btn.click(run_single_ui, [single_image, single_trigger], [*result_outputs, *run_controls])
+        single_run_btn.click(
+            run_single_ui, [single_image, single_trigger, single_tags, made_state],
+            [*result_outputs, single_tags, *run_controls],
+        )
         single_interrupt_btn.click(interrupt_single_ui, [], [single_interrupt_btn])
-        single_image.upload(clear_single_result_ui, [single_trigger], result_outputs)
-        single_image.clear(clear_single_result_ui, [single_trigger], result_outputs)
+        single_image.upload(clear_single_result_ui, [single_trigger], [*result_outputs, single_tags])
+        single_image.clear(clear_single_result_ui, [single_trigger], [*result_outputs, single_tags])
 
     return SimpleNamespace(tab=single_tab, run_controls=run_controls)
 

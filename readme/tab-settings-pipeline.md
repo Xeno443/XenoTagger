@@ -86,21 +86,27 @@ settings stay on its own Settings sub-tab.
 
 - **Hydra** (tagger) - e621 tags. At most one tagger runs. Its tags go to
   every captioner that uses them, exactly as Hydra's own settings filter
-  them. See [Settings – Hydra](tab-settings-hydra.md).
+  them. See [Settings – Hydra](tab-settings-hydra.md). Not set to Run,
+  Hydra isn't loaded at all, and the captioners get the tags already in
+  each image's `wolf.xtag.json` instead (from earlier runs, typed in, or
+  imported) - a note under the buttons says so. An image without tags
+  then fails the steps that need them, and Single image asks you to type
+  the tags in.
 - **llama-server** (captioner) - a vision model. Its **variants** are
   named prompts: each variant with **Enable** checked writes its own
   caption, so one image can get a long, a medium and a short caption.
-  **Use tags** gives the prompt Hydra's tags (it needs Hydra set to Run,
-  otherwise it's greyed out). The tags go where the prompt says `{tags}`;
+  **Use tags** gives the prompt the image's tags - Hydra's, or with Hydra
+  off the ones in its json. The tags go where the prompt says `{tags}`;
   checking **Use tags** on a prompt without it puts this sentence in front
   of the prompt: `Reference tags for this image, predicted automatically
   and possibly wrong: {tags}.` Unchecking removes that sentence again. If
   you wrote `{tags}` into your own wording, edit the prompt to remove it.
   **Add variant** adds a row, **Remove** deletes one. See
   [Settings – Llama](tab-settings-llama.md).
-- **Furrence2** (captioner) - writes one caption from the image and
-  Hydra's tags, so it needs Hydra. Its caption length is on its own
-  sub-tab. See [Settings – Furrence2](tab-settings-furrence2.md).
+- **Furrence2** (captioner) - writes one caption from the image and its
+  tags, so it always needs tags. With Hydra off it can't tell which tag
+  is the species, so its prompt gets no species line. Its caption length
+  is on its own sub-tab. See [Settings – Furrence2](tab-settings-furrence2.md).
 
 Variant names become part of the piece names (`llama-long`), so they can
 only use letters, digits, `-` and `_`, and two variants can't share a name
@@ -115,7 +121,7 @@ shows the result with made-up captions and tags.
 - **Trigger word at the start of every line** and **Trigger word** - the
   word put in front of every line, unless the line already starts with
   it. The trigger word also prefills the trigger field on Single and
-  Batch. Each image keeps the trigger it was captioned with.
+  Batch, so leave it empty unless every dataset uses the same one.
 - **Tag handling**:
   - "On their own line" - the tags are one more line, as in the example
     above.
@@ -148,10 +154,11 @@ variant you have since removed or unchecked. To get rid of those lines,
 delete the piece in [Review](tab-review.md).
 
 A `wolf.txt` without a json was written outside the pipeline (by hand,
-another tool, or XenoTagger v0.8). Such images are left alone unless you
-choose "Delete all pieces and start over". If `wolf.png` and `wolf.jpg`
-are in the same folder, they would share their caption files, so both
-are skipped until one is renamed.
+another tool, or XenoTagger v0.8). Batch and Review's **Recaption**
+always leave such images alone, and a damaged json too - the Tools tab
+takes care of them. If `wolf.png` and `wolf.jpg` are in the same folder,
+they would share their caption files, so both are skipped until one is
+renamed.
 
 ## Images that already have captions
 
@@ -160,18 +167,23 @@ Batch processing's **Already captioned images** setting, or
 
 | Choice | `--existing` | What happens |
 |---|---|---|
-| Only add what's missing | `missing` (default) | Only pieces the image doesn't have yet are made, for example a variant you just added. Complete images are skipped. |
+| Only add what's missing | `missing` (default) | Only pieces the image doesn't have yet are made, for example a variant you just added. Nothing is overwritten; complete images are skipped. |
 | Redo this pipeline's pieces, keep the others | `redo` | Everything the pipeline makes is made again. Other pieces in the json stay. |
-| Delete all pieces and start over | `replace` | A new json with only what the pipeline makes. Also replaces outside captions and damaged jsons. |
 
-Batch always starts on "Only add what's missing". The trigger word counts
-as one of the pieces: "missing" keeps an image's trigger, the other two
-use the trigger field.
+Where the tags come from:
+
+| | Hydra set to Run | Hydra not set to Run |
+|---|---|---|
+| Only add what's missing | Tags in the json are used; an image without tags gets Hydra's. | Tags in the json are used; an image without tags fails the steps that need them. |
+| Redo this pipeline's pieces | Hydra makes new tags, replacing the old ones. | Tags in the json are used (new captions, same tags); without tags, as on the left. |
+
+The trigger field: filled in, it becomes every image's trigger word.
+Empty, "missing" keeps each image's own and "redo" removes it.
 
 If a step fails, the pieces that worked are kept and the reason is stored
 in the json, but no `wolf.txt` is written. The next "missing" run makes
 only what failed. An interrupted "missing" run keeps what it made so
-far; "redo" and "replace" leave the image as it was.
+far; "redo" leaves the image as it was.
 
 ## Example setups
 

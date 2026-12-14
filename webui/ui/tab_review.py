@@ -40,9 +40,9 @@ MutationObserver re-attaches after a re-render).
 Recaption (enabled while the pipeline is usable, like Single/Batch):
 pipeline.process_file on the shown image as the "review" operation, with
 Interrupt - mode "redo" (the pipeline's pieces remade, the others and the
-saved trigger kept; unsaved edits aren't saved first), or "replace" after
-a confirm bar for a hand-written wolf.txt or an unreadable json
-(core.review.recaption_mode). It runs outside the render; a .then inside
+saved trigger kept; unsaved edits aren't saved first). A hand-written
+wolf.txt or an unreadable json isn't recaptioned - the infotext says why
+(core.review.recaption_check). It runs outside the render; a .then inside
 the render then reloads the image, keeping what's in the boxes of pieces
 it didn't remake. While it runs, nav/Save are disabled (run_controls) and
 Delete/Restore do nothing (a re-render would drop that .then).
@@ -88,8 +88,9 @@ _VIEW_LEN = 9  # len(view_outputs)
 # ------------------------------------------------------------------ helpers
 
 def _piece_ids() -> list[str]:
-    """What the saved pipeline settings make per image - for "Missing pieces"."""
-    return pipeline.make_plan(state.current_cfg, BACKENDS).piece_ids
+    """What an image needs for the saved pipeline settings - for "Missing
+    pieces" (the tags too when they come only from the json)."""
+    return pipeline.make_plan(state.current_cfg, BACKENDS).required_pieces
 
 
 def _status_table(items: list[ReviewItem], current_index: int = -1):
@@ -320,7 +321,7 @@ def _handlers(loaded: Optional[Loaded], keys: list[str], shown: dict):
         item.status = review.item_status(item.path, _piece_ids(), item.conflict)
         out = list(_view(items, index, result["message"]))
         new_loaded, new_shown = out[4], out[5]
-        if result["mode"] == "redo" and loaded is not None and loaded.kind == "json" and new_loaded.kind == "json":
+        if loaded is not None and loaded.kind == "json" and new_loaded.kind == "json":
             current = dict(zip(keys, values))
             for key in keys:
                 if key in result["new"] or key not in new_shown["texts"]:
@@ -372,22 +373,17 @@ def _recaptioning() -> bool:
         return op is not None and op.kind == "review"
 
 
-# recaption_ui's outputs after the first five (see build): run_controls.
+# recaption_ui's outputs after the first two (see build): run_controls.
 _CONTROLS_NOOP = tuple(gr.update() for _ in range(12))
 
 
-def recaption_ui(confirmed: bool, items, index):
-    """Recaption's click (confirmed=False) and the confirm bar's Recaption
-    (True). Outputs: infotext, recaption_result_state, confirm_col,
-    confirm_text, buttons_col, *run_controls. recaption_result_state gets
-    {"mode", "new", "message"} when the json changed (None otherwise) - the
-    render's after_recaption .then reads it."""
-    def out(info, result=None, confirm: Optional[str] = None, controls=_CONTROLS_NOOP):
-        bar = (
-            (gr.update(visible=True), confirm, gr.update(visible=False)) if confirm
-            else (gr.update(visible=False), gr.update(), gr.update(visible=True))
-        )
-        return (info, result, *bar, *controls)
+def recaption_ui(items, index):
+    """Recaption's click. Outputs: infotext, recaption_result_state,
+    *run_controls. recaption_result_state gets {"new", "message"} when the
+    json changed (None otherwise) - the render's after_recaption .then
+    reads it."""
+    def out(info, result=None, controls=_CONTROLS_NOOP):
+        return (info, result, *controls)
 
     if not (0 <= index < len(items)):
         yield out("No image shown.")
@@ -404,9 +400,9 @@ def recaption_ui(confirmed: bool, items, index):
     if plan is None:
         yield out("Start the pipeline first (Settings -> Pipeline).")
         return
-    mode, warning, trigger = review.recaption_mode(item.path)
-    if warning and not confirmed:
-        yield out(gr.update(), confirm=warning)
+    why_not, trigger = review.recaption_check(item.path)
+    if why_not:
+        yield out(f"Not recaptioned: {why_not}")
         return
 
     operation_start("review", f"Recaptioning {item.path.name}")
@@ -424,7 +420,7 @@ def recaption_ui(confirmed: bool, items, index):
         def worker():
             try:
                 holder["result"] = pipeline.process_file(
-                    plan, item.path, trigger, mode, should_stop, lambda stage: q.put(stage),
+                    plan, item.path, trigger, "redo", should_stop, lambda stage: q.put(stage),
                 )
             except Exception as exc:  # noqa: BLE001 - surface to UI, don't crash app
                 log.exception("Recaption failed")
@@ -448,20 +444,10 @@ def recaption_ui(confirmed: bool, items, index):
         summary = pipeline.timing_summary(r.image)
         log.info("Review: %s%s", message, f" - {summary}" if summary else "")
         changed = r.status in ("done", "failed")
-        result = {"mode": mode, "new": r.image.new, "message": message} if changed else None
+        result = {"new": r.image.new, "message": message} if changed else None
         yield out(message, result=result, controls=idle)
     finally:
         operation_end()
-
-
-def _recaption_for(confirmed: bool):
-    def run(items, index):
-        yield from recaption_ui(confirmed, items, index)
-    return run
-
-
-def _confirm_cancel_ui():
-    return gr.update(visible=False), gr.update(visible=True)
 
 
 def interrupt_review_ui():
@@ -550,11 +536,9 @@ def build(ctx: BuildContext):
             review_prev_btn.click(h.prev, nav, act)
             review_next_btn.click(h.next, nav, act)
             late.table.select(h.select, nav, act)
-            after = [late.recaption_result, items_state, index_state, *boxes]
-            for button, confirmed in ((late.recaption_btn, False), (late.confirm_btn, True)):
-                button.click(_recaption_for(confirmed), [items_state, index_state], late.recaption_outputs).then(
-                    h.after_recaption, after, late.view_outputs,
-                )
+            late.recaption_btn.click(recaption_ui, [items_state, index_state], late.recaption_outputs).then(
+                h.after_recaption, [late.recaption_result, items_state, index_state, *boxes], late.view_outputs,
+            )
 
         review_preview = gr.Textbox(label="Caption file (preview)", interactive=False, lines=2, visible=False)
 
@@ -574,12 +558,6 @@ def build(ctx: BuildContext):
                     review_bar_save_btn = gr.Button("Save", variant="primary", scale=0, min_width=90)
                     review_bar_cancel_btn = gr.Button("Cancel", scale=0, min_width=90)
                     review_bar_ignore_btn = gr.Button("Ignore", scale=0, min_width=90)
-            # Recaption on a hand-written wolf.txt / unreadable json asks first.
-            with gr.Column(scale=3, visible=False) as review_confirm_col:
-                with gr.Row(equal_height=True):
-                    review_confirm_text = gr.Markdown("")
-                    review_confirm_btn = gr.Button("Recaption", variant="primary", scale=0, min_width=110)
-                    review_confirm_cancel_btn = gr.Button("Cancel", scale=0, min_width=90)
             review_save_on_move = gr.Checkbox(
                 label="Save when moving to another image", value=state.current_cfg.review_save_on_move,
                 scale=2,
@@ -613,18 +591,13 @@ def build(ctx: BuildContext):
             review_dir, review_browse_btn, review_scan_btn, review_clear_btn, review_save_btn,
         ]
         late.recaption_btn = review_recaption_btn
-        late.confirm_btn = review_confirm_btn
-        late.recaption_outputs = [
-            review_infotext, recaption_result_state, review_confirm_col, review_confirm_text, review_buttons_col,
-            *run_controls,
-        ]
+        late.recaption_outputs = [review_infotext, recaption_result_state, *run_controls]
         late.recaption_result = recaption_result_state
 
         review_bar_ignore_btn.click(_bar_ignore_ui, [pending_state, items_state], late.act_outputs)
         review_bar_cancel_btn.click(
             _bar_cancel_ui, [], [pending_state, review_bar_col, review_bar_text, review_buttons_col],
         )
-        review_confirm_cancel_btn.click(_confirm_cancel_ui, [], [review_confirm_col, review_buttons_col])
         review_save_on_move.input(_save_on_move_ui, [review_save_on_move], [])
         # Components show their build-time value after a browser reload;
         # the render has to run once so its listeners exist before Scan.

@@ -50,8 +50,8 @@ log = logging.getLogger(__name__)
 TAGS_MODES = ("own", "append", "none")
 TAG_STYLES = ("spaces", "underscores")
 # process_file's modes for an image that already has pieces: make only
-# what's missing / redo the plan's pieces, keep the others / start over.
-MODES = ("missing", "redo", "replace")
+# what's missing / redo the plan's pieces, keep the others.
+MODES = ("missing", "redo")
 # Variant names end up in piece ids (llama-<name>) - kept file-name safe.
 _VARIANT_NAME_RE = re.compile(r"[A-Za-z0-9_-]{1,40}")
 
@@ -79,6 +79,11 @@ class Plan:
     problems: list[str] = field(default_factory=list)
     registry: list[Backend] = field(default_factory=list)  # every backend, registry order (render_doc)
     models: dict[str, str] = field(default_factory=dict)  # backend id -> model_name(), set at start
+    # Whose piece holds the tags the captioners get: the running tagger, or
+    # - with no tagger set to Run - the registry's tagger, whose piece is
+    # then only read from the image's json (tags from earlier runs, typed
+    # in, imported). None when nothing uses tags.
+    tag_backend: Optional[Backend] = None
 
     @property
     def steps(self) -> list[Step]:
@@ -89,6 +94,18 @@ class Plan:
         """Every piece this plan makes per image (the trigger word isn't
         a piece - process_file handles it)."""
         return [s.piece for s in self.steps]
+
+    @property
+    def tags_from_json(self) -> bool:
+        """No tagger runs, but a step needs tags - they come only from the
+        image's json; an image without them fails those steps."""
+        return self.tagger is None and self.tag_backend is not None
+
+    @property
+    def required_pieces(self) -> list[str]:
+        """piece_ids plus, when tags_from_json, the tag piece - what an
+        image needs to be complete for this plan (Review's "Missing")."""
+        return self.piece_ids + ([self.tag_backend.id] if self.tags_from_json else [])
 
 
 def variants_for(cfg: AppConfig, backend: Backend) -> list[dict]:
@@ -151,10 +168,13 @@ def make_plan(cfg: AppConfig, backends: Iterable[Backend]) -> Plan:
 
     if not tagger and not captioners and not problems:
         problems.append("Nothing is set to run.")
-    if not tagger:
-        for step in captioners:
-            if step.uses_tags:
-                problems.append(f"{step.label} needs tags, but no tagger is set to run.")
+    # No tagger set to Run: tags come from each image's json, stored under
+    # the registry's tagger piece - only impossible without any tagger.
+    tag_backend = tagger.backend if tagger else None
+    if not tagger and any(s.uses_tags for s in captioners):
+        tag_backend = next((b for b in backends if b.role == "tagger"), None)
+        if tag_backend is None:
+            problems += [f"{s.label} needs tags, but there's no tagger." for s in captioners if s.uses_tags]
     for b in selected:
         if problem := b.setup_problem(cfg):
             problems.append(problem)
@@ -163,7 +183,7 @@ def make_plan(cfg: AppConfig, backends: Iterable[Backend]) -> Plan:
     if cfg.pipeline_tag_style not in TAG_STYLES:
         problems.append(f"Unknown tag style \"{cfg.pipeline_tag_style}\".")
 
-    return Plan(cfg, tagger, captioners, load_order(selected), problems, registry=backends)
+    return Plan(cfg, tagger, captioners, load_order(selected), problems, registry=backends, tag_backend=tag_backend)
 
 
 # ------------------------------------------------------------------ start/stop
@@ -398,7 +418,8 @@ def caption_pieces(
 ) -> ImageResult:
     """Runs every step whose piece isn't in `existing`. A failed step is
     recorded in errors and the rest still run, except steps that need tags
-    when there are none (tagger failed). should_stop is checked between
+    when there are none (the tagger failed, or - with no tagger running -
+    `existing` has no tag piece). should_stop is checked between
     steps and passed into caption() (llama stops mid-caption); stopping
     sets interrupted and skips the remaining steps. Never raises
     BackendError."""
@@ -431,6 +452,10 @@ def caption_pieces(
                 log.warning("%s: %s failed: %s", name, step.label, exc)
                 result.errors.append(f"{step.label}: {exc}")
             result.seconds[step.piece] = time.monotonic() - start
+    elif plan.tags_from_json:
+        names = text_to_tags(result.pieces.get(plan.tag_backend.id, ""))
+        if names:
+            tags = plan.tag_backend.tags_from_names(cfg, names)
 
     for step in plan.captioners:
         if step.piece in result.pieces:
@@ -438,8 +463,10 @@ def caption_pieces(
         if stopping():
             break
         if step.uses_tags and tags is None:
-            log.warning("%s: %s skipped - it needs tags and the tagger failed", name, step.label)
-            result.errors.append(f"{step.label}: skipped - it needs tags and the tagger failed.")
+            why = ("the tagger failed" if plan.tagger is not None
+                   else f"{plan.tag_backend.label} is off and the image has none")
+            log.warning("%s: %s skipped - it needs tags, but %s", name, step.label, why)
+            result.errors.append(f"{step.label}: skipped - it needs tags, but {why}.")
             continue
         if on_stage:
             on_stage(step.label)
@@ -583,6 +610,9 @@ def piece_data(plan: Plan, result: ImageResult, piece: str) -> dict:
     return data
 
 
+OWN_CAPTION_REASON = "has its own caption (not made by XenoTagger)"  # FileResult.reason, counted by Batch
+
+
 @dataclass
 class FileResult:
     status: str  # "done", "skipped", "failed", "interrupted"
@@ -599,55 +629,63 @@ def process_file(
     should_stop: Optional[Callable[[], bool]] = None,
     on_stage: Optional[Callable[[str], None]] = None,
 ) -> FileResult:
-    """One image on disk. The trigger word counts as one of the plan's
-    pieces. By mode (MODES):
+    """One image on disk. By mode (MODES):
       - "missing": makes only the plan's pieces the json doesn't have yet
         (a variant added since, an image new to the folder, a resumed
-        run), keeps everything else. Json complete and <stem>.txt there:
-        skipped.
+        run), keeps everything else. Nothing to make, the trigger
+        unchanged and <stem>.txt there: skipped.
       - "redo": remakes every piece the plan makes, keeps the json's
-        other pieces.
-      - "replace": a fresh json with only what the plan makes.
+        other pieces. With no tagger running, the json's tags are kept
+        and used (redo = new captions, same tags).
     Then <stem>.txt is rendered from every piece in the json (render_doc).
-    A <stem>.txt without a json was captioned outside the pipeline (by
-    hand, another tool, v0.8) and a json that can't be read is never
-    guessed at - both left alone unless "replace". trigger_word: None =
-    the config's default, "" = none.
+
+    trigger_word is the Batch field (None = the config's default): filled,
+    it becomes the image's trigger in both modes; empty, "missing" keeps
+    the image's trigger and "redo" clears it.
+
+    Never touched (skipped, Tools handles them): a <stem>.txt without a
+    json - captioned outside the pipeline (by hand, another tool, v0.8) -
+    and a json that can't be read.
 
     A step failing keeps the pieces that worked and writes the json with
     its issue, but no <stem>.txt - the next "missing" run makes only what
-    failed. Interrupted: "missing" keeps the pieces made so far; "redo"/
-    "replace" write nothing, so the image stays as it was."""
+    failed. Interrupted: "missing" keeps the pieces made so far; "redo"
+    writes nothing, so the image stays as it was."""
     if mode not in MODES:
         raise ValueError(f"unknown mode {mode!r}")
     cfg = plan.cfg
     txt_path = caption_path(image_path)
-    doc: Optional[xtag.CaptionDoc] = None
-    if mode != "replace":
-        try:
-            doc = xtag.read(image_path)
-        except xtag.XtagError as exc:
-            log.warning("Skipping %s: %s", image_path.name, exc)
-            return FileResult("failed", ImageResult({}, errors=[str(exc)]))
-        if doc is None and txt_path.exists():
-            log.debug("%s: skipped - has a caption made outside the pipeline", image_path.name)
-            return FileResult("skipped", ImageResult({}), reason="has a caption made outside the pipeline")
+    try:
+        doc = xtag.read(image_path)
+    except xtag.XtagError as exc:
+        log.warning("Skipping %s: %s", image_path.name, exc)
+        return FileResult("failed", ImageResult({}, errors=[str(exc)]))
+    if doc is None and txt_path.exists():
+        log.debug("%s: skipped - has its own caption", image_path.name)
+        return FileResult("skipped", ImageResult({}), reason=OWN_CAPTION_REASON)
     doc = doc or xtag.CaptionDoc()
     log.debug("%s: mode %s, json pieces: %s, trigger in json: %r", image_path.name, mode,
               ", ".join(doc.pieces) or "none", doc.trigger)
+
+    field_trigger = (cfg.trigger_word if trigger_word is None else trigger_word).strip()
+    if field_trigger:
+        trigger = field_trigger
+    elif mode == "redo":
+        trigger = ""
+    else:
+        trigger = doc.trigger or ""
 
     reuse = doc.texts()
     if mode == "redo":
         for piece in plan.piece_ids:
             reuse.pop(piece, None)
-        doc.trigger = None
-    elif (doc.trigger is not None and all(p in doc.pieces for p in plan.piece_ids)
+    elif (doc.trigger == trigger and all(p in doc.pieces for p in plan.piece_ids)
           and txt_path.exists()):
         log.debug("%s: skipped - already captioned", image_path.name)
         return FileResult("skipped", ImageResult(reuse), reason="already captioned")
-    if doc.trigger is None:
-        doc.trigger = (cfg.trigger_word if trigger_word is None else trigger_word).strip()
-        log.debug("%s: trigger set to %r", image_path.name, doc.trigger)
+    if doc.trigger != trigger:
+        log.debug("%s: trigger %r -> %r", image_path.name, doc.trigger, trigger)
+        doc.trigger = trigger
 
     result = caption_pieces(plan, image_path, reuse, should_stop, on_stage)
     for piece in result.new:

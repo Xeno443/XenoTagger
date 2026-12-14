@@ -41,10 +41,10 @@ def _format_duration(seconds: float) -> str:
 
 
 # Batch's "Already captioned images" radio: (label, core.pipeline mode).
+# Images with their own wolf.txt and unreadable jsons are always skipped.
 EXISTING_CHOICES = [
     ("Only add what's missing", "missing"),
     ("Redo this pipeline's pieces, keep the others", "redo"),
-    ("Delete all pieces and start over", "replace"),
 ]
 
 
@@ -182,6 +182,8 @@ def run_batch_ui(directory_str, mode, trigger_word):
         )
         if gen_seconds:
             summary += f", avg {gen_tokens / gen_seconds:.1f} tok/s"
+        if r.own_captions:
+            summary += f". {r.own_captions} image(s) skipped because they have their own caption file"
         if r.conflicts:
             summary += (f". {len(r.conflicts)} image(s) skipped because another image has the same "
                         f"name: {', '.join(p.name for p in r.conflicts[:6])}{'...' if len(r.conflicts) > 6 else ''}")
@@ -206,8 +208,10 @@ def build(ctx: BuildContext):
         batch_trigger = gr.Textbox(
             label="Trigger word",
             value=cfg.trigger_word,
+            info="Filled: becomes every image's trigger. Empty: \"Only add\" keeps each "
+                 "image's own, \"Redo\" removes it.",
         )
-        # Own row: next to the trigger field its three labels wrapped 2 + 1.
+        # Own row: next to the trigger field its labels wrapped.
         batch_mode = gr.Radio(
             EXISTING_CHOICES, value="missing", label="Already captioned images",
         )

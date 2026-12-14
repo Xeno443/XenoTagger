@@ -7,7 +7,7 @@ Review is independent of the pipeline's settings: it shows every piece in
 an image's caption json (core.xtag), whatever settings or models made it.
 Saving rebuilds wolf.txt from every piece in the json (pipeline.render_doc
 with the saved Output settings). Recaption is pipeline.process_file on
-one image, in the mode recaption_mode picks.
+one image in mode "redo" - recaption_check says when it can't run.
 
 What an image can be (Loaded.kind):
   - "json": wolf.xtag.json exists and is readable - a trigger field and one
@@ -18,7 +18,7 @@ What an image can be (Loaded.kind):
     pipeline (by hand, another tool, v0.8); one box that is wolf.txt.
     Saved empty, wolf.txt is deleted. Also a New image (no files at all).
   - "broken": a json that can't be used (damaged, from a newer version) -
-    read-only, only a Recaption in mode "replace" touches it.
+    read-only; Recaption leaves it alone too (Tools handles it).
   - "conflict": shares its caption files with another image (wolf.png +
     wolf.jpg) - read-only, rename one.
 
@@ -64,8 +64,8 @@ class ReviewItem:
 
 
 def item_status(image_path: Path, piece_ids: Iterable[str], conflict: bool = False) -> str:
-    """The status label. piece_ids: what the saved pipeline settings make
-    per image (Plan.piece_ids) - a json without one of them, or without a
+    """The status label. piece_ids: what an image needs for the saved
+    pipeline settings (Plan.required_pieces) - a json without one of them, or without a
     trigger yet, has missing pieces."""
     if conflict:
         return ERROR
@@ -191,19 +191,19 @@ def preview(cfg: AppConfig, backends: Iterable[Backend], loaded: Loaded,
     return render_doc(cfg, backends, pieces, _norm(trigger)) if pieces else ""
 
 
-def recaption_mode(image_path: Path) -> tuple[str, str, Optional[str]]:
-    """(process_file mode, warning, trigger word) for Recaption on one
-    image. A readable json or nothing at all: "redo" - the pipeline's
-    pieces are remade, the others and the saved trigger kept. A hand-written
-    wolf.txt or an unreadable json: "replace", with the warning to confirm
-    first. trigger None = the config's default."""
+def recaption_check(image_path: Path) -> tuple[Optional[str], Optional[str]]:
+    """(why not, trigger word) for Recaption on one image - process_file
+    in mode "redo", the saved trigger kept (None = no json yet: the
+    config's default). A hand-written wolf.txt or an unreadable json isn't
+    recaptioned: why not says so."""
     try:
         doc = xtag.read(image_path)
     except xtag.XtagError:
-        return "replace", f"This replaces the unreadable {xtag.doc_path(image_path).name}.", None
+        return (f"{xtag.doc_path(image_path).name} can't be read - fix or delete it in Tools.", None)
     if doc is None and caption_path(image_path).exists():
-        return "replace", f"This replaces the hand-written {caption_path(image_path).name}.", None
-    return "redo", "", doc.trigger if doc else None
+        return (f"{caption_path(image_path).name} wasn't made by XenoTagger - delete it here "
+                f"(empty the box, Save) or import it in Tools first.", None)
+    return None, (doc.trigger if doc else None)
 
 
 def piece_label(piece: str, data: dict) -> str:

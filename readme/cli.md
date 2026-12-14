@@ -22,13 +22,15 @@ cli.cmd --dir D:\dataset\images
 | `--dir <folder>` | The folder to caption. Required (except for the install options below). |
 | `--existing missing` | Default. Only make what's missing - Batch's **Only add what's missing**. |
 | `--existing redo` | Redo the pipeline's pieces, keep the others - Batch's **Redo this pipeline's pieces, keep the others**. |
-| `--existing replace` | Delete all pieces and start over - Batch's **Delete all pieces and start over**. |
-| `--trigger-word <word>` | Trigger word for this run. Without it, the default from Settings – Pipeline is used. `--trigger-word ""` means none. |
+| `--trigger-word <word>` | Becomes the trigger word of every image. `--trigger-word ""` works like Batch's empty field: `missing` keeps each image's own, `redo` removes it. Left out, the default from Settings – Pipeline is used. |
 | `--model <name>` | Use another llama model for this run only, e.g. `unsloth-gemma-4-26B-A4B-it-GGUF/gemma-4-26B-A4B-it-UD-Q4_K_XL` (folder/file name without `.gguf`). If the name is wrong, the CLI lists the valid ones. |
 | `--mmproj <name>` | The matching mmproj, same form. Without it, the largest mmproj in the model's folder is used. |
 
-What each `--existing` choice does to images that already have captions
-is explained on the [Batch processing](tab-batch-processing.md) page.
+What each `--existing` choice does to images that already have captions,
+and where the tags come from with Hydra on or off, is explained on the
+[Batch processing](tab-batch-processing.md) page. Images with their own
+`wolf.txt` (no `wolf.xtag.json`) are always skipped and counted in the
+summary.
 
 The CLI prints one line per image (and the caption it wrote), then a
 summary. It exits with `0` when everything was captioned, `1` when an

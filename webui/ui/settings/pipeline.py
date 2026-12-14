@@ -70,13 +70,14 @@ def _toggle_tags(checked: bool, prompt: str) -> tuple[str, bool]:
 
 def _what_it_does(b: Backend) -> str:
     if b.role == "tagger":
-        return "Produces tags."
+        return ("Produces tags. Not set to Run: the captioners use the tags already in each "
+                "image's caption file instead.")
     if b.variant_label:
         text = "Writes one caption per enabled variant."
         if b.takes_tags == "optional":
-            text += " Use tags adds the tagger's tags to the prompt ({tags} marks the spot)."
+            text += " Use tags adds the image's tags to the prompt ({tags} marks the spot)."
         return text
-    return "Writes one caption." + (" Needs a tagger's tags." if b.takes_tags == "required" else "")
+    return "Writes one caption." + (" Needs the image's tags." if b.takes_tags == "required" else "")
 
 
 def _header(b: Backend, snap: pipeline_status.Snapshot) -> str:
@@ -145,10 +146,16 @@ def _preview_ui(*values):
     """(problems, preview) for the page's current, unsaved values."""
     cfg = replace(state.current_cfg, **_updates_from_ui(*values))
     plan = pipeline.make_plan(cfg, BACKENDS)
-    problems = "  \n".join(f"⚠ {p}" for p in plan.problems)
+    notes = [f"⚠ {p}" for p in plan.problems]
+    if plan.tags_from_json:
+        notes.append(
+            f"ℹ {plan.tag_backend.label} isn't set to Run: tags come from each image's caption file. "
+            f"Images without tags fail the steps that need them; Single needs tags typed in."
+        )
     captions = [_SAMPLE_CAPTIONS[i % len(_SAMPLE_CAPTIONS)] for i, _ in enumerate(plan.captioners)]
-    preview = pipeline.render(cfg, captions, _SAMPLE_TAGS if plan.tagger else None, cfg.trigger_word)
-    return problems, preview
+    tags = _SAMPLE_TAGS if plan.tag_backend is not None else None
+    preview = pipeline.render(cfg, captions, tags, cfg.trigger_word)
+    return "  \n".join(notes), preview
 
 
 def _progress_ui(gen, toast: bool = True):
@@ -209,18 +216,16 @@ def _tick_ui():
     )
 
 
-def _variant_list(
-    backend: Backend, cfg: AppConfig, tagger_runs: list[gr.Checkbox],
-) -> tuple[gr.State, gr.State]:
+def _variant_list(backend: Backend, cfg: AppConfig) -> tuple[gr.State, gr.State]:
     """A backend's editable variant rows. gr.render re-runs only when
     `version` changes (add/remove/page load), not on every edit - edits
     write straight into the variants state, so typing never re-renders
     (which would drop focus).
 
     For a backend with optional tags, each row also has "Use tags" (see
-    _toggle_tags): no setting of its own, it mirrors {tags} in the prompt
-    and is greyed out while no tagger is set to Run (tagger_runs, the
-    taggers' Run boxes on this page, unsaved state)."""
+    _toggle_tags): no setting of its own, it mirrors {tags} in the prompt.
+    Always usable - with no tagger set to Run, the tags come from each
+    image's caption file."""
     variants = gr.State(pipeline.variants_for(cfg, backend))
     version = gr.State(0)
     with_tags = backend.takes_tags == "optional"
@@ -241,10 +246,8 @@ def _variant_list(
     # previous render's listeners assumes renders run one at a time) -
     # every field then had two, mismatched with the browser's fields:
     # edits never reached `variants` and one Remove removed two rows.
-    @gr.render(inputs=[variants, *tagger_runs], triggers=[version.change], concurrency_limit=1)
-    def _rows(current, *tagger_on):
-        tags_usable = any(tagger_on)
-        tag_boxes = []
+    @gr.render(inputs=[variants], triggers=[version.change], concurrency_limit=1)
+    def _rows(current):
         for i, v in enumerate(current):
             # Not equal_height: the field grows with its text, the rest
             # of the row stays one line high. interactive=True explicitly:
@@ -256,9 +259,8 @@ def _variant_list(
                     if with_tags:
                         tags = gr.Checkbox(
                             value="{tags}" in v["value"], label="Use tags", container=False,
-                            interactive=tags_usable,
+                            interactive=True,
                         )
-                        tag_boxes.append(tags)
                 name = gr.Textbox(
                     value=v["name"], placeholder="Name", show_label=False, container=False,
                     scale=1, min_width=120, interactive=True,
@@ -281,12 +283,6 @@ def _variant_list(
                 # below (prompt edited -> box follows) never loops back.
                 tags.input(_toggle_tags, [tags, value], [value, tags])
                 value.change(lambda text: "{tags}" in (text or ""), [value], [tags])
-        for run in tagger_runs if tag_boxes else []:
-            # Attached per render, replaced by the next one like the rest.
-            run.change(
-                lambda *on: [gr.update(interactive=any(on))] * len(tag_boxes),
-                tagger_runs, tag_boxes,
-            )
 
     add = gr.Button("Add variant", size="sm")
     add.click(
@@ -322,9 +318,7 @@ def build(ctx: BuildContext):
                     label="Run", value=b.id in cfg.pipeline_run, interactive=b.id not in snap.unavailable,
                 ))
                 if b in _VARIANT_BACKENDS:
-                    # Taggers come first in the registry, so their Run boxes exist by now.
-                    tagger_runs = [r for t, r in zip(BACKENDS, runs) if t.role == "tagger"]
-                    variants, version = _variant_list(b, cfg, tagger_runs)
+                    variants, version = _variant_list(b, cfg)
                     variant_states.append(variants)
                     versions.append(version)
 

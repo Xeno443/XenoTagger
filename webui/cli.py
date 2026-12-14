@@ -13,8 +13,13 @@ configuration.
 
 --existing is Batch's "Already captioned images" choice: missing (the
 default) makes only the pieces an image's caption json doesn't have yet,
-redo remakes the pipeline's pieces and keeps the others, replace starts
-every image over (core.pipeline.process_file).
+redo remakes the pipeline's pieces and keeps the others
+(core.pipeline.process_file). With Hydra not set to Run, the tags come
+from each image's caption json (redo then = new captions, same tags).
+Images with their own wolf.txt and unreadable jsons are always skipped.
+--trigger-word works like Batch's field: given, it becomes every image's
+trigger; "" keeps each image's (missing) or removes it (redo); left out,
+the saved default trigger word is used.
 
 Example:
     system\\python\\python.exe webui\\cli.py --dir D:\\dataset\\images --existing redo
@@ -65,10 +70,13 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument(
         "--existing", choices=list(pipeline.MODES), default="missing",
         help="Already captioned images: missing = only add what's missing (default), "
-             "redo = redo the pipeline's pieces and keep the others, "
-             "replace = delete all pieces and start over.",
+             "redo = redo the pipeline's pieces and keep the others.",
     )
-    parser.add_argument("--trigger-word", default=None)
+    parser.add_argument(
+        "--trigger-word", default=None,
+        help="Becomes every image's trigger. \"\" = keep each image's (missing) or remove it (redo). "
+             "Left out: the saved default trigger word.",
+    )
     parser.add_argument("--model", default=None, help="Model variant name, e.g. 'my-model/Q4_K_M'")
     parser.add_argument("--mmproj", default=None, help="mmproj variant name; default auto-picks the largest in the model's folder")
     parser.add_argument("--log-file", default=None, help="Also log to this file")
@@ -295,6 +303,8 @@ def main(argv=None) -> int:
     log.info("Done: %d captioned, %d skipped, %d failed", result.done, result.skipped, result.failed)
     for path, err in result.errors:
         log.error("  %s: %s", path.name, err)
+    if result.own_captions:
+        log.warning("Skipped %d image(s) with their own caption file (not made by XenoTagger)", result.own_captions)
     if result.conflicts:
         log.warning("Skipped (another image has the same name): %s", ", ".join(p.name for p in result.conflicts))
     return 0 if result.failed == 0 and not result.aborted else 1

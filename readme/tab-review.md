@@ -32,8 +32,8 @@ any more:
 ![Piece boxes with Delete and Restore](images/review-boxes.png)
 
 - **Trigger word** - the trigger word this image's caption uses.
-  Empty means none; an empty trigger word on an image is filled in with
-  the default by the next **Only add what's missing** batch run.
+  Empty means none. A batch run with its trigger field filled in
+  replaces it.
 - One box per piece, in the same order as the lines in `wolf.txt`. The
   label says which piece it is, the model that made it and when, plus
   "(edited ...)" once you've changed it by hand. The tags box suggests
@@ -67,10 +67,12 @@ bottom.
   pipeline (greyed out when it isn't started): every piece the pipeline
   makes is made again and written to disk right away, the other pieces
   and the trigger word stay. Edits you haven't saved aren't saved first,
-  but boxes the recaption didn't touch keep what you typed. For an image
-  with its own caption or an unreadable `wolf.xtag.json`, it asks first,
-  because that starts the image over. While it runs, it turns into
-  **Interrupt**.
+  but boxes the recaption didn't touch keep what you typed. With Hydra
+  not set to Run, the tags stay too and the captions are made from them.
+  An image with its own caption or an unreadable `wolf.xtag.json` isn't
+  recaptioned - the line at the bottom says what to do instead (delete
+  the own caption here, or use the Tools tab). While it runs, it turns
+  into **Interrupt**.
 - **Save when moving to another image** - saves your changes by itself
   when you go to another image (arrows, table, Scan, Clear, Send to
   Review). Off by default. When it's off and there are unsaved changes,
@@ -85,7 +87,7 @@ Every image the scan found, with its status:
 | Status | Meaning |
 |---|---|
 | Captioned | Has a `wolf.xtag.json` with every piece the pipeline makes and a trigger word set. |
-| Missing pieces | Has a `wolf.xtag.json`, but some pieces the pipeline makes aren't in it yet (or no trigger word is set). The line at the bottom names them. An **Only add what's missing** batch run makes them. |
+| Missing pieces | Has a `wolf.xtag.json`, but some pieces the pipeline makes aren't in it yet (or no trigger word is set). With Hydra not set to Run, missing tags count too, since they can't be made. The line at the bottom names them. An **Only add what's missing** batch run makes what it can. |
 | Own caption | Only a `wolf.txt`, made outside XenoTagger. |
 | Error | The last run couldn't make every piece, the `wolf.xtag.json` can't be read, or another image shares its caption files. The line at the bottom says why. |
 | New | No caption files yet. |
