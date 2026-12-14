@@ -259,12 +259,14 @@ class AppConfig:
     review_save_on_move: bool = False
 
     # Remote-control API (webui/api, Settings -> API): routes under
-    # /xtapi/v1 on the UI's own port, this machine only. Read at app
-    # launch - changing either takes an app restart. api_key "" = no key
-    # (any program on this PC may call it); set, every request must send
-    # it ("Authorization: Bearer <key>" or "X-API-Key: <key>").
+    # /xtapi/v1 on the UI's own port, this machine only. api_enabled is
+    # read at app launch (Restart app). api_key_hash: the key as a salted
+    # hash (core.apikey - the key itself is never stored), applies on
+    # Save; "" = no key (any program on this PC may call the API), set =
+    # every request must send the key ("Authorization: Bearer <key>" or
+    # "X-API-Key: <key>").
     api_enabled: bool = False
-    api_key: str = ""
+    api_key_hash: str = ""
     # Safety switch: may the API change the saved settings (POST settings,
     # models/active)? Off: it can only run with what's saved. Applies on
     # Save, no restart. The api_* keys themselves are never changed
@@ -279,13 +281,13 @@ class AppConfig:
 # a restart (ui.pipeline_status' restart_needed).
 NOT_PIPELINE_KEYS = (
     "review_save_on_move", "debug_tab_enabled", "debug_extended_logging",
-    "api_enabled", "api_key", "api_allow_settings", "api_allow_downloads",
+    "api_enabled", "api_key_hash", "api_allow_settings", "api_allow_downloads",
 )
 # Settings never written to a log (core.logsetup, the API's access log)
 # or shown by the API - only whether they're set.
-SECRET_KEYS = ("api_key",)
+SECRET_KEYS = ("api_key_hash",)
 # Keys that only take effect on the next app launch (Restart app).
-APP_RESTART_KEYS = ("debug_tab_enabled", "hydra_tag_vocab_path", "api_enabled", "api_key")
+APP_RESTART_KEYS = ("debug_tab_enabled", "hydra_tag_vocab_path", "api_enabled")
 
 
 # ------------------------------------------------------------------ allowed values

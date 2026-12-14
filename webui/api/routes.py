@@ -248,7 +248,7 @@ def interrupt():
 # ------------------------------------------------------------------ settings
 
 # The API's own settings (Settings -> API) - never changed through the API.
-API_KEYS = ("api_enabled", "api_key", "api_allow_settings", "api_allow_downloads")
+API_KEYS = ("api_enabled", "api_key_hash", "api_allow_settings", "api_allow_downloads")
 SETTINGS_OFF = ("Changing settings through the API is off - check \"Allow changing settings through the "
                 "API\" in Settings -> API.")
 DOWNLOADS_OFF = ("Model downloads through the API are off - check \"Allow model downloads through the API\" "
@@ -287,7 +287,7 @@ def _pipeline_problems(values: dict) -> list[str]:
 
 @router.get("/settings")
 def settings_get():
-    """Every saved setting (settings.json's keys); api_key shows only
+    """Every saved setting (settings.json's keys); api_key_hash shows only
     whether one is set ("***")."""
     data = asdict(state.current_cfg)
     for key in config_mod.SECRET_KEYS:

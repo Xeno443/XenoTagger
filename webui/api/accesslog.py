@@ -35,7 +35,7 @@ log = logging.getLogger("app.api")
 
 RATE_LOG_SECONDS = 10.0
 POLLED = ("/v1/status", "/v1/batch", "/v1/downloads")  # GETs scripts call in a loop
-_SECRET_KEYS = set(SECRET_KEYS)
+_SECRET_KEYS = set(SECRET_KEYS) | {"api_key"}  # api_key: a key sent in a body by mistake
 _IMAGE_KEYS = {"image_base64"}
 
 

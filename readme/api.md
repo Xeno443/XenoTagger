@@ -12,7 +12,13 @@ running app answers HTTP requests with JSON.
 
 1. Settings – **API**: check **Enable API (requires app restart)**.
 2. Optional: an **API key**. With a key, every request has to send it.
-   Without one, any program on this PC can use the API.
+   Without one, any program on this PC can use the API. Type one into
+   **New API key** or click **Generate key** (a long random key - the
+   safer choice), copy it into your scripts, then Save. XenoTagger only
+   keeps a fingerprint of it (a salted hash), never the key itself, so
+   it can't show it to you again: the page only says whether a key is
+   set. Forgot it? Generate a new one. **Remove the key on Save** turns
+   it off. Key changes apply on Save, no restart needed.
 3. Optional: **Allow changing settings through the API**. Off (the
    default), the API works with the settings you saved - it can start
    the pipeline, caption, edit captions and run the Tools, but it can't
@@ -99,7 +105,7 @@ Start, stop and restart are refused while a job runs.
 
 | Route | What it does |
 |---|---|
-| `GET /settings` | Every saved setting, with the names `settings.json` uses (the API key only as `***` when one is set). |
+| `GET /settings` | Every saved setting, with the names `settings.json` uses (the key's fingerprint `api_key_hash` only as `***` when one is set). |
 | `POST /settings` | Only with **Allow changing settings through the API** on (else `403`). Changes and saves the settings you send: `{"trigger_word": "wolfy", "temperature": 0.4}`. Only values the Settings page allows are accepted (the same ranges and choices as its sliders, fields and lists); nothing is saved if one is wrong. The model is set with `models/active`, not here, and the API page's own settings can't be changed. You can send back everything `GET /settings` returned, with your changes. Like **Save settings**, a started pipeline keeps the settings it started with: `restart_pipeline_needed` says when it needs a restart, `restart_app_needed` lists settings that only apply after **Restart app**, `renamed_variants` the variant names that were made valid on saving (as Save settings does: `My Variant` becomes `my_variant`), and `plan_problems` what would stop the pipeline from starting with them (saved anyway, as on the Pipeline page). Refused while a job runs. An open web page shows the new values after a reload. |
 | `GET /models` | The **Models** tab's rows per backend, with each row's options (llama: Quant and mmproj). |
 | `POST /models/active` | **Set as active** - only with **Allow changing settings through the API** on. Body: `backend`, `key` (a row's key), optional `values` (the options, in order; left out: their defaults). |

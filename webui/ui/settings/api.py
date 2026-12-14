@@ -1,7 +1,14 @@
-"""Settings -> API: the remote-control API's switch and optional key
-(webui/api), both read at app launch - Restart app applies them - and the
-two safety switches "Allow changing settings" and "Allow model downloads"
-(apply on Save). Never gated: nothing here touches a running job."""
+"""Settings -> API: the remote-control API's switch (read at app launch -
+Restart app applies it), the optional key and the two safety switches
+"Allow changing settings" and "Allow model downloads" (all three apply on
+Save). Never gated: nothing here touches a running job.
+
+The key is stored only as a hash (core.apikey, cfg.api_key_hash), so it
+can't be shown again: the page says whether one is set, and the "New API
+key" box (empty on every page load) takes a typed or generated one, saved
+on Save. Typing the current key again changes nothing. "Remove the key"
+clears it on Save.
+"""
 
 from __future__ import annotations
 
@@ -9,6 +16,7 @@ from types import SimpleNamespace
 
 import gradio as gr
 
+from core import apikey
 from ui import state
 from ui.context import BuildContext
 
@@ -20,26 +28,46 @@ _INFO = (
 )
 
 
-def collect_settings(api_enabled, api_key, api_allow_settings, api_allow_downloads) -> dict:
-    return dict(api_enabled=bool(api_enabled), api_key=(api_key or "").strip(),
-                api_allow_settings=bool(api_allow_settings), api_allow_downloads=bool(api_allow_downloads))
+def key_status() -> str:
+    if state.current_cfg.api_key_hash:
+        return "**API key: set.** Every request must send it."
+    return "**API key: none.** Any program on this PC can use the API."
+
+
+def collect_settings(api_enabled, new_key, remove_key, api_allow_settings, api_allow_downloads) -> dict:
+    updates = dict(api_enabled=bool(api_enabled), api_allow_settings=bool(api_allow_settings),
+                   api_allow_downloads=bool(api_allow_downloads))
+    new_key = (new_key or "").strip()
+    current = state.current_cfg.api_key_hash
+    if new_key:
+        if not (current and apikey.verify(new_key, current)):  # the same key again: keep its hash
+            updates["api_key_hash"] = apikey.hash_key(new_key)
+    elif remove_key:
+        updates["api_key_hash"] = ""
+    return updates
 
 
 def load_values(cfg) -> tuple:
-    return (cfg.api_enabled, cfg.api_key, cfg.api_allow_settings, cfg.api_allow_downloads)
+    return (cfg.api_enabled, "", False, cfg.api_allow_settings, cfg.api_allow_downloads)
 
 
 def build(ctx: BuildContext):
     cfg = state.current_cfg
     with gr.Tab("API", id="api-settings") as api_settings_tab:
         gr.Markdown(_INFO)
-        with gr.Group():
-            api_enabled = gr.Checkbox(label="Enable API (requires app restart)", value=cfg.api_enabled)
-            api_key = gr.Textbox(
-                label="API key (requires app restart)", value=cfg.api_key, type="password",
-                info="Optional. Set, every request must send it as \"Authorization: Bearer <key>\" "
-                     "or \"X-API-Key: <key>\". Empty: any program on this PC can use the API.",
+        api_enabled = gr.Checkbox(label="Enable API (requires app restart)", value=cfg.api_enabled)
+        status = gr.Markdown(key_status())
+        with gr.Row():
+            new_key = gr.Textbox(
+                label="New API key", value="", scale=4,
+                info="Type one or click Generate, then Save. Only a hash of it is stored - copy it into "
+                     "your scripts now, it can't be shown again. Requests send it as \"Authorization: "
+                     "Bearer <key>\" or \"X-API-Key: <key>\". Applies on Save.",
             )
+            generate_btn = gr.Button("Generate key", scale=1)
+        remove_key = gr.Checkbox(label="Remove the key on Save (any program on this PC can then use the API)",
+                                 value=False)
+        with gr.Group():
             api_allow_settings = gr.Checkbox(
                 label="Allow changing settings through the API",
                 info="Off: the API runs with the saved settings (start the pipeline, caption, Review, "
@@ -53,10 +81,16 @@ def build(ctx: BuildContext):
                 value=cfg.api_allow_downloads,
             )
 
+        generate_btn.click(apikey.generate, [], [new_key])
+
+    # "set"/"none" follows a Save within one tick.
+    ctx.on_tick(key_status, [], [status])
+    ctx.on_load(key_status, [], [status])
+
     return SimpleNamespace(
         tab=api_settings_tab,
         tab_label="API",
         tab_id="api-settings",
         gated=False,
-        save_inputs=[api_enabled, api_key, api_allow_settings, api_allow_downloads],
+        save_inputs=[api_enabled, new_key, remove_key, api_allow_settings, api_allow_downloads],
     )

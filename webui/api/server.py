@@ -13,16 +13,18 @@ guard() runs before every route:
   - A request carrying an Origin header must come from a page on this
     machine: browsers add Origin to cross-site requests, so a web page open
     in the browser can't send commands. Scripts send no Origin.
-  - cfg.api_key, when set: "Authorization: Bearer <key>" or "X-API-Key".
   - Rate limit: a token bucket over all callers (RATE_BURST requests at
     once, RATE_PER_SECOND after that) - 429 beyond it. Polling progress
-    once a second is far below it.
+    once a second is far below it. Before the key check, so it also caps
+    how many keys can be tried (each wrong one costs ~0.1s to hash).
+  - The key, when cfg.api_key_hash is set (read per request - a new key
+    applies on Save): "Authorization: Bearer <key>" or "X-API-Key",
+    checked against the hash (core.apikey).
   - Body size: MAX_BODY_BYTES (a base64 image is ~1.4x the file).
 """
 
 from __future__ import annotations
 
-import hmac
 import logging
 import threading
 import time
@@ -31,7 +33,9 @@ from urllib.parse import urlsplit
 from fastapi import Depends, FastAPI, HTTPException, Request
 
 from api.accesslog import AccessLog
+from core import apikey
 from core import config as config_mod
+from ui import state
 
 log = logging.getLogger("app.api")
 
@@ -61,7 +65,7 @@ class _Bucket:
 
 
 _bucket = _Bucket(RATE_BURST, RATE_PER_SECOND)
-_api_key = ""  # set by mount() from the config at launch, like the switch itself
+_keys = apikey.KeyChecker()
 
 
 def _host_name(host: str) -> str:
@@ -79,22 +83,20 @@ def guard(request: Request) -> None:
     if origin is not None and (urlsplit(origin).hostname or "").lower() not in LOCAL_HOSTS - {"[::1]"}:
         log.warning("API: refused a request from the web page origin %s", origin)
         raise HTTPException(403, "Requests from web pages on other sites are refused.")
-    if _api_key:
+    if not _bucket.take():
+        raise HTTPException(429, "Too many requests - slow down.")
+    if stored := state.current_cfg.api_key_hash:
         auth = request.headers.get("authorization", "")
         given = auth[7:].strip() if auth.lower().startswith("bearer ") else request.headers.get("x-api-key", "")
-        if not hmac.compare_digest(given.encode(), _api_key.encode()):
+        if not given or not _keys.check(given, stored):
             raise HTTPException(401, "Missing or wrong API key (Settings -> API).")
     length = request.headers.get("content-length")
     if length and length.isdigit() and int(length) > MAX_BODY_BYTES:
         raise HTTPException(413, f"Request body over {MAX_BODY_BYTES // (1024 * 1024)} MB.")
-    if not _bucket.take():
-        raise HTTPException(429, "Too many requests - slow down.")
 
 
-def build(api_key: str = "") -> FastAPI:
+def build() -> FastAPI:
     """The sub-app with every route (tests call this directly)."""
-    global _api_key
-    _api_key = api_key or ""
     from api import routes  # here, not at the top: routes imports the ui modules
 
     sub = FastAPI(
@@ -107,6 +109,6 @@ def build(api_key: str = "") -> FastAPI:
 
 
 def mount(app: FastAPI, cfg: config_mod.AppConfig, port: int) -> None:
-    app.mount(PREFIX, build(cfg.api_key))
+    app.mount(PREFIX, build())
     log.info("API enabled: http://127.0.0.1:%d%s/v1 (reference: http://127.0.0.1:%d%s/docs)%s",
-             port, PREFIX, port, PREFIX, ", key required" if cfg.api_key else "")
+             port, PREFIX, port, PREFIX, ", key required" if cfg.api_key_hash else "")

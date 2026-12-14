@@ -28,7 +28,7 @@ Rules (the module docstrings have the details):
   - This machine only (Gradio binds 127.0.0.1), and api.server.guard
     refuses requests whose Host isn't local (DNS rebinding) or that come
     from a web page on another origin (a site open in the browser sending
-    commands). Optional key (cfg.api_key). A rate limit answers 429 to a
+    commands). Optional key (stored as a hash, cfg.api_key_hash). A rate limit answers 429 to a
     caller sending more than a few requests per second.
 
 Modules:
