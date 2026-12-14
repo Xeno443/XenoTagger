@@ -598,6 +598,19 @@ def caption_path(image_path: Path) -> Path:
     return image_path.with_suffix(".txt")
 
 
+EMPTY_RESULT = "Empty result"  # shown when the Output settings make nothing from the pieces
+
+
+def write_caption(txt_path: Path, text: str) -> None:
+    """wolf.txt is exactly what the Output settings make from the json -
+    nothing (e.g. only tags, and Tags "none") means no wolf.txt: never an
+    empty file, an old one is deleted. The json keeps every piece."""
+    if text:
+        txt_path.write_text(text, encoding="utf-8")
+    else:
+        txt_path.unlink(missing_ok=True)
+
+
 def piece_data(plan: Plan, result: ImageResult, piece: str) -> dict:
     """A piece made this time (in result.new) as its caption json entry:
     text, made, model, plus the backend's CaptionOutput.meta (core.xtag).
@@ -710,7 +723,8 @@ def process_file(
     doc.issue = ""
     xtag.write(image_path, doc)
     text = render_doc(cfg, plan.registry, doc.texts(), doc.trigger)
-    txt_path.write_text(text, encoding="utf-8")
+    write_caption(txt_path, text)
     # The callers (Batch, Review's Recaption) log the result at INFO.
-    log.debug("%s: wrote %s (%s)", image_path.name, txt_path.name, ", ".join(result.new) or "re-rendered")
+    log.debug("%s: %s (%s)", image_path.name, f"wrote {txt_path.name}" if text else f"{EMPTY_RESULT} - no {txt_path.name}",
+              ", ".join(result.new) or "re-rendered")
     return FileResult("done", result, text=text)

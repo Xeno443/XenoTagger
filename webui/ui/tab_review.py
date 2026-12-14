@@ -174,11 +174,14 @@ def _view(items: list[ReviewItem], index: int, note: str = "") -> tuple:
         parts.append("Missing: " + ", ".join(missing))
     if loaded.issue:
         parts.append("Last run: " + "; ".join(loaded.issue.splitlines()))
+    preview = _preview(loaded, _shown_texts(shown))
+    if loaded.kind == "json" and not loaded.issue and loaded.pieces and not preview:
+        parts.append(pipeline.EMPTY_RESULT)
     return (
         " - ".join(p for p in parts if p), items, index, _open_image(item.path),
         loaded, shown, next(_versions),
         # Only a json image has a wolf.txt to preview - an own caption's box is the file.
-        gr.update(value=_preview(loaded, _shown_texts(shown)), visible=loaded.kind == "json"),
+        gr.update(value=preview, visible=loaded.kind == "json"),
         _status_table(items, index),
     )
 

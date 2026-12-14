@@ -66,12 +66,12 @@ class _Tool:
     """One section's Start: how to run it and how to word its summary."""
 
     def __init__(self, title: str, verb: str, past: str, noun: str,
-                 run: Callable[..., "ToolResult | str"], notes: Callable[[ToolResult, bool], list[str]] = lambda r, dry: []):
+                 run: Callable[..., "ToolResult | str"], notes: Callable[..., list[str]] = lambda r, dry, *options: []):
         self.title, self.verb, self.past, self.noun = title, verb, past, noun
         self.run = run  # (folder, apply, *options) -> ToolResult, or a str saying why not
-        self.notes = notes
+        self.notes = notes  # (result, dry, *options) -> extra summary lines
 
-    def summary(self, folder, result: ToolResult, dry: bool) -> str:
+    def summary(self, folder, result: ToolResult, dry: bool, options: tuple = ()) -> str:
         if dry and not result.changed:
             lines = [f"Nothing to {self.verb.lower()} in {folder}."]
         elif dry:
@@ -79,7 +79,7 @@ class _Tool:
         else:
             lines = [f"{self.past} {_count(result.changed, self.noun)}."]
         if result.changed:
-            lines += self.notes(result, dry)
+            lines += self.notes(result, dry, *options)
         skipped = sum(result.skipped.values())
         if skipped:
             lines.append(f"Skipped {_count(skipped, 'image')}:")
@@ -90,8 +90,19 @@ class _Tool:
         return "\n".join(lines)
 
 
-def _run_import(folder, apply, first_is_trigger):
-    return tools.import_captions(folder, state.current_cfg, BACKENDS, bool(first_is_trigger), apply)
+def _run_import(folder, apply, first_is_trigger, overwrite, delete_txt):
+    return tools.import_captions(folder, state.current_cfg, BACKENDS, bool(first_is_trigger),
+                                 bool(overwrite), bool(delete_txt), apply)
+
+
+_IMPORT_KINDS = {"new": "new caption json", "added": "tag list added to a caption json",
+                 "replaced": "tag list replaced in a caption json"}
+
+
+def _import_notes(result: ToolResult, dry: bool, first_is_trigger, overwrite, delete_txt) -> list[str]:
+    lines = [f"- {_count(result.notes[k], label)}" for k, label in _IMPORT_KINDS.items() if result.notes[k]]
+    what = "deleted" if delete_txt else "rewritten as a clean tag list"
+    return lines + [f"Their .txt files {'will be' if dry else 'were'} {what}."]
 
 
 def _run_rerender(folder, apply, new_trigger):
@@ -107,20 +118,20 @@ def _run_remove(folder, apply, which):
     return tools.remove_pieces(folder, state.current_cfg, BACKENDS, which, keep, apply)
 
 
-def _remove_notes(result: ToolResult, dry: bool) -> list[str]:
+def _remove_notes(result: ToolResult, dry: bool, *options) -> list[str]:
     pieces = ", ".join(f"{p} ({n})" for p, n in result.notes.items())
     return [f"{'Pieces to remove' if dry else 'Pieces removed'}: {pieces}",
             "A caption json left without pieces is deleted together with its .txt."]
 
 
-def _handon_notes(result: ToolResult, dry: bool) -> list[str]:
+def _handon_notes(result: ToolResult, dry: bool, *options) -> list[str]:
     n = result.notes.get("no .txt", 0)
     return [f"{_count(n, 'image')} of these have no .txt and end up without a caption."] if n else []
 
 
 TOOLS = {
-    "import": _Tool("Import captions", "Import", "Imported", "caption", _run_import),
-    "rerender": _Tool("Re-render captions", "Rewrite", "Rewrote", "caption file", _run_rerender),
+    "import": _Tool("Import captions", "Import", "Imported", "caption", _run_import, _import_notes),
+    "rerender": _Tool("Rewrite .txt files", "Rewrite", "Rewrote", ".txt file", _run_rerender),
     "remove": _Tool("Remove pieces", "Change", "Changed", "caption json", _run_remove, _remove_notes),
     "broken": _Tool("Delete unreadable jsons", "Delete", "Deleted", "unreadable caption json",
                     lambda folder, apply: tools.delete_broken(folder, apply)),
@@ -143,7 +154,7 @@ def _plan_ui(key: str):
         result = tool.run(folder, False, *options)
         if isinstance(result, str):
             return "", result
-        text = tool.summary(folder, result, dry=True)
+        text = tool.summary(folder, result, dry=True, options=options)
         if not result.changed:
             return "", text
         return f"{text}\n\n{BACKUP_WARNING}", "Waiting for confirmation..."
@@ -174,7 +185,7 @@ def _apply_ui(key: str):
             operation_end()
         if isinstance(result, str):
             return result, gr.update()
-        text = tool.summary(folder, result, dry=False)
+        text = tool.summary(folder, result, dry=False, options=options)
         log.info("Tools: %s in %s - %s", tool.title, folder, text.replace("\n", " "))
         return text, _remove_choices(folder_text, remove_choice)
     return apply
@@ -211,6 +222,36 @@ def scan_ui(folder_text: str) -> str:
     return "\n".join(lines)
 
 
+_TAGS_MODE_TEXT = {"own": "tags on their own line", "append": "tags appended to every caption",
+                   "none": "no tags"}
+
+
+def pipeline_summary() -> str:
+    """The Pipeline panel: what the saved settings make - the ones the
+    tools use (Remove pieces, Rewrite) - in a few short lines."""
+    cfg = state.current_cfg
+    plan = pipeline.make_plan(cfg, BACKENDS)
+    if plan.tagger:
+        tags = f"made by {plan.tagger.backend.label}"
+    elif plan.tags_from_json:
+        tags = f"read from the json ({plan.tag_backend.label} is off)"
+    else:
+        tags = "not made"
+    captions = ", ".join(s.piece for s in plan.captioners) or "none"
+    txt = [_TAGS_MODE_TEXT.get(cfg.pipeline_tags_mode, cfg.pipeline_tags_mode)]
+    if cfg.pipeline_tags_mode != "none":
+        txt.append(f"{cfg.pipeline_tag_style}, separator `{cfg.pipeline_tag_separator}`")
+    txt.append("trigger word in front" if cfg.pipeline_trigger_on else "no trigger word")
+    started = pipeline.status().state == "started"
+    return (
+        "### Pipeline\n"
+        f"- Tags: {tags}.\n"
+        f"- Captions: {captions}.\n"
+        f"- .txt: {'; '.join(txt)}.\n"
+        f"- {'Started' if started else 'Not started'}. Shows the saved settings."
+    )
+
+
 def start_buttons_update(n: int) -> Callable:
     """The tick/tab-select handler: Start buttons disabled while a caption
     job (not a tool run) is active."""
@@ -230,49 +271,62 @@ def build(ctx: BuildContext):
             tools_dir = gr.Textbox(label="Directory of images", scale=4)
             browse_btn = gr.Button("Browse...", scale=1)
 
-        gr.Markdown(
-            "### Import captions\n"
-            "Turns `.txt` captions not made by XenoTagger into caption jsons, so their tags can be "
-            "used and kept. Each `.txt` is then rewritten with the Output settings."
-        )
-        first_is_trigger = gr.Checkbox(label="First tag is the trigger word", value=False)
-        import_btn = gr.Button("Import")
+        # Sections as bordered panels (Column variant="panel", built in -
+        # no CSS), three then two per row.
+        with gr.Row(equal_height=True):
+            with gr.Column(variant="panel"):
+                gr.Markdown(
+                    "### Import captions\n"
+                    "Reads `.txt` tag lists into caption jsons, so their tags can be used and kept. "
+                    "Images with tags in their json are skipped unless overwritten."
+                )
+                first_is_trigger = gr.Checkbox(label="First tag is the trigger word", value=False)
+                overwrite = gr.Checkbox(label="Overwrite tags in json", value=False)
+                delete_txt = gr.Checkbox(
+                    label="Delete .txt after import", value=False,
+                    info="Off: the .txt is rewritten as a clean tag list.",
+                )
+                import_btn = gr.Button("Import")
+            with gr.Column(variant="panel"):
+                gr.Markdown(
+                    "### Rewrite .txt files\n"
+                    "Writes every `.txt` again from its caption json with the Output settings - "
+                    "a json with only tags as a clean tag list. Images whose last run had an issue are skipped."
+                )
+                new_trigger = gr.Textbox(
+                    label="New trigger word", placeholder="Leave empty to keep each image's trigger word",
+                )
+                rerender_btn = gr.Button("Rewrite")
+            with gr.Column(variant="panel"):
+                gr.Markdown(
+                    "### Remove pieces\n"
+                    "Removes pieces from the caption jsons and rewrites each `.txt`. "
+                    "A json left without pieces is deleted with its `.txt`."
+                )
+                remove_choice = gr.Dropdown(
+                    label="Remove", choices=[(REMOVE_OTHERS_LABEL, tools.EVERYTHING_ELSE)],
+                    value=tools.EVERYTHING_ELSE, interactive=True,
+                )
+                remove_btn = gr.Button("Remove")
 
-        gr.Markdown(
-            "### Re-render captions\n"
-            "Rewrites every `.txt` from its caption json with the Output settings. "
-            "Images whose last run had an issue are skipped."
-        )
-        new_trigger = gr.Textbox(
-            label="New trigger word", placeholder="Leave empty to keep each image's trigger word",
-        )
-        rerender_btn = gr.Button("Re-render")
-
-        gr.Markdown(
-            "### Remove pieces\n"
-            "Removes pieces from the caption jsons and rewrites the `.txt`. "
-            "A caption json left without pieces is deleted together with its `.txt`."
-        )
-        remove_choice = gr.Dropdown(
-            label="Remove", choices=[(REMOVE_OTHERS_LABEL, tools.EVERYTHING_ELSE)],
-            value=tools.EVERYTHING_ELSE, interactive=True,
-        )
-        remove_btn = gr.Button("Remove")
-
-        gr.Markdown(
-            "### Scan and fix issues\n"
-            "Lists unreadable caption jsons, images whose last run had an issue, and images sharing a "
-            "name. Deleting an unreadable json keeps the image's `.txt`."
-        )
-        with gr.Row():
-            scan_btn = gr.Button("Scan")
-            broken_btn = gr.Button("Delete unreadable jsons")
-
-        gr.Markdown(
-            "### Hand on a dataset\n"
-            "Deletes every caption json and keeps the images and `.txt` files."
-        )
-        handon_btn = gr.Button("Delete caption jsons")
+        with gr.Row(equal_height=True):
+            with gr.Column(variant="panel"):
+                gr.Markdown(
+                    "### Scan and fix issues\n"
+                    "Lists unreadable caption jsons, images whose last run had an issue, and images sharing a "
+                    "name. Deleting an unreadable json keeps the image's `.txt`."
+                )
+                with gr.Row():
+                    scan_btn = gr.Button("Scan")
+                    broken_btn = gr.Button("Delete unreadable jsons")
+            with gr.Column(variant="panel"):
+                gr.Markdown(
+                    "### Hand on a dataset\n"
+                    "Deletes every caption json and keeps the images and `.txt` files."
+                )
+                handon_btn = gr.Button("Delete caption jsons")
+            with gr.Column(variant="panel"):
+                pipeline_md = gr.Markdown(pipeline_summary())
 
         tools_infotext = gr.Textbox(show_label=False, container=False, interactive=False, max_lines=40)
         pending = gr.Textbox(visible=False)
@@ -280,10 +334,12 @@ def build(ctx: BuildContext):
         browse_btn.click(browse_directory_ui, [tools_dir], [tools_dir])
         tools_dir.change(_remove_choices, [tools_dir, remove_choice], [remove_choice], trigger_mode="always_last")
         tools_tab.select(_remove_choices, [tools_dir, remove_choice], [remove_choice])
+        tools_tab.select(pipeline_summary, [], [pipeline_md])
+        ctx.on_load(pipeline_summary, [], [pipeline_md])
         scan_btn.click(scan_ui, [tools_dir], [tools_infotext])
 
         starts = {
-            "import": (import_btn, [first_is_trigger]),
+            "import": (import_btn, [first_is_trigger, overwrite, delete_txt]),
             "rerender": (rerender_btn, [new_trigger]),
             "remove": (remove_btn, [remove_choice]),
             "broken": (broken_btn, []),

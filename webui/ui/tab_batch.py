@@ -160,7 +160,7 @@ def run_batch_ui(directory_str, mode, trigger_word):
                     log.warning("Could not load preview for %s: %s", path, exc)
                     last_image = None
                 if status == "done":
-                    last_caption = text or ""
+                    last_caption = text or f"({pipeline.EMPTY_RESULT})"
                 elif status == "failed":
                     last_caption = f"(not captioned - {detail})"
                 else:

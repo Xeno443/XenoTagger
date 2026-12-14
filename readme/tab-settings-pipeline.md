@@ -147,7 +147,10 @@ For `wolf.png`:
 - `wolf.txt` - always put together from every piece in the json, in a
   fixed order: llama-server's variants in the order of the variant list,
   then Furrence2, then the tags (as set in Output). This is the only file
-  a trainer reads.
+  a trainer reads. When the Output settings make nothing from the pieces
+  (e.g. only tags, with Tag handling "Not written"), there's no
+  `wolf.txt` at all - never an empty one - and Review says "Empty
+  result". The tags stay in the json.
 
 Every piece in the json ends up in `wolf.txt`, including pieces of a
 variant you have since removed or unchecked. To get rid of those lines,

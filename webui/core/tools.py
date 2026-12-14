@@ -1,5 +1,5 @@
 """Folder maintenance for the Tools tab: importing outside captions,
-re-rendering wolf.txt, removing pieces, unreadable jsons, deleting the
+rewriting wolf.txt, removing pieces, unreadable jsons, deleting the
 jsons to hand a dataset on. No models, no started pipeline needed.
 
 Every tool walks a folder with _walk and runs one per-file function in
@@ -12,13 +12,18 @@ Images sharing a name (wolf.png + wolf.jpg) are skipped, like Batch does.
 After a change, wolf.txt is rendered from the json with the saved Output
 settings (pipeline.render_doc) - except for an image whose last run had an
 issue, which has no wolf.txt on purpose. A json left without pieces is
-deleted together with its wolf.txt, as in Review.
+deleted together with its wolf.txt, as in Review. A wolf.txt is never
+written empty (Output settings like Tags "none" with only a tag piece):
+Rewrite skips such images, Remove pieces deletes the stale wolf.txt. A
+json with only tags always gets the plain tag list (txt_text).
+Import renders the plain tag list (see import_captions).
 
 Plain data and file I/O only - no Gradio, no models.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import re
 from collections import Counter
@@ -30,7 +35,7 @@ from . import xtag
 from .backend import Backend
 from .batch import find_images, name_conflicts
 from .config import AppConfig
-from .pipeline import caption_path, piece_order, render_doc, tags_to_text, text_to_tags
+from .pipeline import caption_path, piece_order, render, render_doc, tags_to_text, text_to_tags, write_caption
 
 log = logging.getLogger(__name__)
 
@@ -40,7 +45,8 @@ EVERYTHING_ELSE = "*not-made*"  # remove_pieces: every piece the current pipelin
 # Skip reasons, shown in the summaries as "- 12 without a .txt".
 SHARED_NAME = "sharing their name with another image"
 NO_JSON = "without a caption json"
-HAS_JSON = "with a caption json already"
+HAS_TAGS = "with tags in their caption json already"
+MADE_BY_US = "whose .txt holds their captions (made by XenoTagger, not a tag list)"
 BROKEN = "with an unreadable caption json (see Scan and fix issues)"
 NO_TXT = "without a .txt"
 EMPTY_TXT = "with a .txt without tags"
@@ -48,6 +54,7 @@ HAS_ISSUE = "whose last run had an issue (see Scan and fix issues)"
 UP_TO_DATE = "already up to date"
 NOTHING_TO_REMOVE = "without those pieces"
 NO_PIECES = "with a caption json without pieces"
+EMPTY_RENDER = "whose .txt would be empty with the Output settings"
 
 
 @dataclass
@@ -109,6 +116,22 @@ def _json_txt(json_path: Path) -> Path:
     return json_path.with_name(json_path.name[: -len(xtag.SUFFIX)] + ".txt")
 
 
+def tag_list_cfg(cfg: AppConfig) -> AppConfig:
+    """The Output settings for a plain tag list: only tag style and
+    separator count - tags always written, the trigger in front (Tags
+    "none"/trigger off are about captions, and would empty the file)."""
+    return dataclasses.replace(cfg, pipeline_tags_mode="own", pipeline_trigger_on=True)
+
+
+def txt_text(cfg: AppConfig, backends: list[Backend], doc: xtag.CaptionDoc) -> str:
+    """wolf.txt for a json: render_doc with the Output settings - except a
+    json with only tags (e.g. imported), which gets the plain tag list."""
+    taggers = {b.id for b in backends if b.role == "tagger"}
+    if all(p in taggers for p in doc.pieces):
+        cfg = tag_list_cfg(cfg)
+    return render_doc(cfg, backends, doc.texts(), doc.trigger)
+
+
 def write_doc(image: Path, cfg: AppConfig, backends: list[Backend], doc: xtag.CaptionDoc) -> None:
     """The json and its wolf.txt after a change - see the module docstring."""
     txt = caption_path(image)
@@ -117,8 +140,9 @@ def write_doc(image: Path, cfg: AppConfig, backends: list[Backend], doc: xtag.Ca
         txt.unlink(missing_ok=True)
         return
     xtag.write(image, doc)
-    if not doc.issue:
-        txt.write_text(render_doc(cfg, backends, doc.texts(), doc.trigger), encoding="utf-8")
+    if doc.issue:
+        return
+    write_caption(txt, txt_text(cfg, backends, doc))
 
 
 def _tagger_id(backends: list[Backend]) -> str:
@@ -142,39 +166,79 @@ def parse_caption(text: str, first_is_trigger: bool) -> tuple[Optional[str], lis
     return trigger, names
 
 
-def import_captions(folder: Path, cfg: AppConfig, backends: Iterable[Backend],
-                    first_is_trigger: bool, apply: bool) -> ToolResult:
-    """Images with a wolf.txt and no json: its tags become the tagger's
-    piece (model "imported"), its first tag the trigger if asked (else the
-    trigger stays unset), and wolf.txt is rendered from the new json."""
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
+def holds_captions(doc: xtag.CaptionDoc, txt_text: str, tagger: str) -> bool:
+    """Whether a wolf.txt contains one of the json's captions - then
+    XenoTagger wrote it (with any Output settings), it's no tag list."""
+    flat = _one_line(txt_text)
+    return any(
+        _one_line(data["text"]) and _one_line(data["text"]) in flat
+        for piece, data in doc.pieces.items() if piece != tagger
+    )
+
+
+def import_captions(folder: Path, cfg: AppConfig, backends: Iterable[Backend], first_is_trigger: bool,
+                    overwrite: bool, delete_txt: bool, apply: bool) -> ToolResult:
+    """wolf.txt read as tags -> the tagger's piece (model "imported"):
+      - no json: a new one; trigger = the first tag if asked, else unset.
+      - a json without tags: they're added; with tags: replaced only with
+        overwrite. Either way not when wolf.txt holds the json's captions
+        (holds_captions). Other pieces stay; the trigger only changes when
+        taken from the first tag.
+    Afterwards wolf.txt is deleted (delete_txt) or rewritten as the cleaned
+    tag list - only the tag style and separator come from the Output
+    settings; tags are always written and the trigger in front (Tags
+    "none"/trigger off are about captions, and would empty the file).
+    notes: "new" / "added" / "replaced" per image."""
     backends = list(backends)
     tagger = _tagger_id(backends)
+    tag_cfg = tag_list_cfg(cfg)
 
     def one(image: Path, apply: bool) -> Outcome:
         try:
-            if xtag.read(image) is not None:
-                return "skip", HAS_JSON
+            doc = xtag.read(image)
         except xtag.XtagError:
             return "skip", BROKEN
         txt = caption_path(image)
         if not txt.is_file():
             return "skip", NO_TXT
-        trigger, names = parse_caption(txt.read_text(encoding="utf-8"), first_is_trigger)
+        text = txt.read_text(encoding="utf-8")
+        if doc is not None:
+            if tagger in doc.pieces and not overwrite:
+                return "skip", HAS_TAGS
+            if holds_captions(doc, text, tagger):
+                return "skip", MADE_BY_US
+        trigger, names = parse_caption(text, first_is_trigger)
         if not names:
             return "skip", EMPTY_TXT
+        kind = "new" if doc is None else ("replaced" if tagger in doc.pieces else "added")
         if apply:
             piece = {"text": tags_to_text(names), "made": xtag.made_stamp(), "model": IMPORTED_MODEL}
-            write_doc(image, cfg, backends, xtag.CaptionDoc(trigger=trigger, pieces={tagger: piece}))
-            log.debug("Tools: imported %s (%d tags)", txt.name, len(names))
-        return "change", None
+            if doc is None:
+                doc = xtag.CaptionDoc(trigger=trigger, pieces={tagger: piece})
+            else:
+                doc.pieces[tagger] = piece  # a replaced piece keeps its place
+                if trigger is not None:
+                    doc.trigger = trigger
+            xtag.write(image, doc)
+            if delete_txt:
+                txt.unlink()
+            else:
+                txt.write_text(render(tag_cfg, [], names, doc.trigger or ""), encoding="utf-8")
+            log.debug("Tools: imported %s (%s, %d tags)", txt.name, kind, len(names))
+        return "change", [kind]
 
     return _images(folder, one, apply)
 
 
 def rerender(folder: Path, cfg: AppConfig, backends: Iterable[Backend],
              new_trigger: str, apply: bool) -> ToolResult:
-    """Every json's wolf.txt rendered again with the saved Output settings;
-    new_trigger (when not empty) becomes every image's trigger first."""
+    """Every json's wolf.txt rendered again (txt_text: the Output settings,
+    a tags-only json as the plain tag list); new_trigger (when not empty)
+    becomes every image's trigger first."""
     backends = list(backends)
     new_trigger = (new_trigger or "").strip()
 
@@ -192,15 +256,17 @@ def rerender(folder: Path, cfg: AppConfig, backends: Iterable[Backend],
         trigger_changed = bool(new_trigger) and doc.trigger != new_trigger
         if trigger_changed:
             doc.trigger = new_trigger
-        text = render_doc(cfg, backends, doc.texts(), doc.trigger)
+        text = txt_text(cfg, backends, doc)
         txt = caption_path(image)
+        if not text:
+            return "skip", EMPTY_RENDER
         if not trigger_changed and txt.is_file() and txt.read_text(encoding="utf-8") == text:
             return "skip", UP_TO_DATE
         if apply:
             if trigger_changed:
                 xtag.write(image, doc)
             txt.write_text(text, encoding="utf-8")
-            log.debug("Tools: re-rendered %s", txt.name)
+            log.debug("Tools: rewrote %s", txt.name)
         return "change", None
 
     return _images(folder, one, apply)

@@ -22,20 +22,45 @@ files, and there's no undo.
 The line at the bottom shows the result. Images that share their caption
 files with another image (`wolf.png` and `wolf.jpg`) are always skipped.
 
+The **Pipeline** panel sums up the saved pipeline settings the tools
+work with: where tags come from, which captions it makes, and how
+`wolf.txt` is put together.
+
 ## Import captions
 
-Turns `.txt` captions made outside XenoTagger (by hand, another tool,
+Reads `.txt` tag lists made outside XenoTagger (by hand, another tool,
 an older dataset) into caption jsons, so their tags can be used and
-kept. Only images with a `wolf.txt` and no `wolf.xtag.json` are imported.
+kept. The caption is read as tags, separated by commas or line breaks;
+duplicates are dropped. The tags become the image's tag piece (shown as
+model "imported" in Review).
 
-- The caption is read as tags, separated by commas or line breaks.
-  Duplicates are dropped. The tags become the image's tag piece (shown
-  as model "imported" in Review).
+Which images are imported:
+
+- **No `wolf.xtag.json`** - a new one is made.
+- **A `wolf.xtag.json` without tags** - the tags are added; its captions
+  and trigger word stay.
+- **A `wolf.xtag.json` with tags** - skipped, unless **Overwrite tags in
+  json** is on: then the tags are replaced; the captions stay.
+- An image whose `wolf.txt` contains one of the captions in its
+  `wolf.xtag.json` is always skipped: XenoTagger wrote that file, so it
+  isn't a tag list.
+
+Options:
+
 - **First tag is the trigger word** - the first tag becomes the image's
-  trigger word instead. Off: the trigger word stays unset, so the next
-  **Only add what's missing** batch run sets it from its trigger field.
-- `wolf.txt` is then written again from the new `wolf.xtag.json` with
-  the Output settings (Settings – Pipeline), e.g. underscores or spaces.
+  trigger word (replacing one already in the json). Off: a new json's
+  trigger word stays unset, so the next **Only add what's missing** batch
+  run sets it from its trigger field; an existing json keeps its own.
+- **Overwrite tags in json** - see above.
+- **Delete .txt after import** - deletes `wolf.txt` of every imported
+  image. Off: `wolf.txt` is written again as the cleaned tag list, with
+  the trigger word in front if there is one. Only the tag style (spaces
+  or underscores) and the separator come from the Output settings
+  (Settings – Pipeline) - the other Output settings are about captions.
+  The captions of an image come back into `wolf.txt` with the next
+  **Rewrite .txt files** or batch run.
+
+Skipped images keep their `wolf.txt` untouched.
 
 The import expects clean tag lists. A caption written as sentences would
 be cut into "tags" at every comma.
@@ -45,11 +70,15 @@ Run in Settings – Pipeline: the captioners then use the tags in each
 image's `wolf.xtag.json`. See
 [Images that already have captions](tab-settings-pipeline.md#images-that-already-have-captions).
 
-## Re-render captions
+## Rewrite .txt files
 
-Rewrites every `wolf.txt` from its `wolf.xtag.json` with the Output
+Writes every `wolf.txt` again from its `wolf.xtag.json` with the Output
 settings - for example after changing the separator or the tag style.
 No model is used.
+
+A `wolf.xtag.json` with only tags (e.g. imported, not captioned yet)
+gets the clean tag list, the same way the import writes it: only the tag
+style and the separator count, and the trigger word goes in front.
 
 - **New trigger word** - when filled in, becomes every image's trigger
   word first. Empty: each image keeps its own.
@@ -61,7 +90,9 @@ Images whose last run had an issue are skipped - they have no
 
 Removes pieces from every `wolf.xtag.json` and rewrites `wolf.txt`.
 A `wolf.xtag.json` left without pieces is deleted together with its
-`wolf.txt`, so the image counts as new.
+`wolf.txt`, so the image counts as new. If the remaining pieces would
+give an empty `wolf.txt` with the Output settings, `wolf.txt` is
+deleted instead of left empty.
 
 - **Remove** - what to remove:
   - **Pieces the current pipeline doesn't make** - everything the

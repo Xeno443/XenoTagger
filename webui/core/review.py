@@ -43,7 +43,9 @@ from . import xtag
 from .backend import Backend
 from .batch import find_images, name_conflicts
 from .config import AppConfig
-from .pipeline import caption_path, piece_order, render_doc, tags_to_text, text_to_tags
+from .pipeline import (
+    EMPTY_RESULT, caption_path, piece_order, render_doc, tags_to_text, text_to_tags, write_caption,
+)
 
 log = logging.getLogger(__name__)
 
@@ -273,10 +275,11 @@ def save(image_path: Path, cfg: AppConfig, backends: Iterable[Backend], loaded: 
         log.info("Review: deleted every piece of %s - removed its caption files", image_path.name)
         return SaveResult(True, f"Every piece deleted - removed {xtag.doc_path(image_path).name} and {txt.name}.")
     xtag.write(image_path, doc)
-    txt.write_text(render_doc(cfg, backends, doc.texts(), doc.trigger), encoding="utf-8")
-    log.info("Review: saved %s (%s)", image_path.name,
-             ", ".join([*changes] + (["trigger"] if trigger_changed else [])))
-    return SaveResult(True, f"Saved {txt.name}.")
+    text = render_doc(cfg, backends, doc.texts(), doc.trigger)
+    write_caption(txt, text)
+    log.info("Review: saved %s (%s)%s", image_path.name,
+             ", ".join([*changes] + (["trigger"] if trigger_changed else [])), "" if text else f" - {EMPTY_RESULT}")
+    return SaveResult(True, f"Saved {txt.name}." if text else f"Saved {xtag.doc_path(image_path).name}. {EMPTY_RESULT}.")
 
 
 def save_new(txt_path: Path, cfg: AppConfig, backends: Iterable[Backend], loaded: Loaded,
@@ -292,7 +295,11 @@ def save_new(txt_path: Path, cfg: AppConfig, backends: Iterable[Backend], loaded
     if not doc.pieces:
         return SaveResult(False, "Nothing to save - every box is empty.")
     xtag.write(txt_path, doc)  # xtag only uses the stem: wolf.txt -> wolf.xtag.json
-    txt_path.write_text(render_doc(cfg, backends, doc.texts(), doc.trigger), encoding="utf-8")
+    text = render_doc(cfg, backends, doc.texts(), doc.trigger)
+    write_caption(txt_path, text)
+    if not text:
+        log.info("Single: saved %s - %s", xtag.doc_path(txt_path), EMPTY_RESULT)
+        return SaveResult(True, f"Saved {xtag.doc_path(txt_path)}. {EMPTY_RESULT}.", doc=doc)
     log.info("Single: saved %s and %s", txt_path, xtag.doc_path(txt_path).name)
     return SaveResult(True, f"Saved {txt_path} and {xtag.doc_path(txt_path).name}.", doc=doc)
 
