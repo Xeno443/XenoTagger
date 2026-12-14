@@ -265,8 +265,7 @@ def _bar_cancel_ui():
 
 def _save_on_move_ui(value: bool) -> None:
     with state.config_lock:
-        state.current_cfg = replace(state.current_cfg, review_save_on_move=bool(value))
-        config_mod.save(state.current_cfg)
+        state.current_cfg = config_mod.save(replace(state.current_cfg, review_save_on_move=bool(value)))
     log.info("Review: save when moving %s", "on" if value else "off")
 
 

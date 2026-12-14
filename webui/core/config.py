@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
@@ -48,7 +49,7 @@ DEFAULT_TAG_VOCAB_PATH = str(WEBUI_DIR / "tags" / "e621.csv")
 # not in a backend, so no backend has to import another one for it.
 MODELS_DIR = WEBUI_DIR / "models"
 
-APP_VERSION = "0.9.2-dev"
+APP_VERSION = "0.10.0-dev"
 
 
 def app_version() -> str:
@@ -307,9 +308,47 @@ def load() -> AppConfig:
     return AppConfig(**defaults)
 
 
-def save(cfg: AppConfig) -> None:
+VARIANT_NAME_MAX = 40
+_NOT_VARIANT_CHAR = re.compile(r"[^a-z0-9_-]")
+
+
+def clean_variant_names(variants: dict) -> dict:
+    """Variant names as they're saved: a name is part of its pieces' id
+    ("llama-long"), so it's made valid instead of failing the pipeline
+    start later - lowercase, every character other than a-z, 0-9, - and _
+    becomes "_", at most VARIANT_NAME_MAX long, empty -> "variant", and a
+    name already taken (after all that) gets "_2", "_3"... Rows that aren't
+    dicts are left alone (the caller validates the shape)."""
+    out: dict = {}
+    for backend_id, rows in variants.items():
+        if not isinstance(rows, list):
+            out[backend_id] = rows
+            continue
+        seen: set[str] = set()
+        cleaned = []
+        for row in rows:
+            if not isinstance(row, dict):
+                cleaned.append(row)
+                continue
+            base = _NOT_VARIANT_CHAR.sub("_", str(row.get("name", "")).strip().lower())[:VARIANT_NAME_MAX] or "variant"
+            name, n = base, 2
+            while name in seen:
+                suffix = f"_{n}"
+                name = base[:VARIANT_NAME_MAX - len(suffix)] + suffix
+                n += 1
+            seen.add(name)
+            cleaned.append({**row, "name": name})
+        out[backend_id] = cleaned
+    return out
+
+
+def save(cfg: AppConfig) -> AppConfig:
+    """Writes settings.json and returns the config as written - with the
+    variant names cleaned (clean_variant_names); callers keep that one."""
+    cfg = replace(cfg, pipeline_variants=clean_variant_names(cfg.pipeline_variants))
     SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
     SETTINGS_PATH.write_text(
         json.dumps(asdict(cfg), indent=2), encoding="utf-8"
     )
     log.debug("Saved settings to %s", SETTINGS_PATH)
+    return cfg

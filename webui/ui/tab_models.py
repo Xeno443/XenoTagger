@@ -245,8 +245,7 @@ def models_action_ui(filter_id: str, selected, *option_values):
         with state.config_lock:
             updates, message = backend.set_active(state.current_cfg, key, values)
             if updates is not None:
-                state.current_cfg = replace(state.current_cfg, **updates)
-                config_mod.save(state.current_cfg)
+                state.current_cfg = config_mod.save(replace(state.current_cfg, **updates))
         if updates is None:
             return (*noop, message, *download_status_ui())
         log.info("Models tab: %s set active: %s", backend.id, updates)

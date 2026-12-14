@@ -39,8 +39,9 @@ backend in it is running - see [Settings – Pipeline](tab-settings-pipeline.md)
 
   An image with a `wolf.txt` but no `wolf.xtag.json` has a caption made
   outside XenoTagger (by hand, another tool, XenoTagger v0.8) and is
-  always skipped - the summary at the end counts them. The same goes for
-  a `wolf.xtag.json` that can't be read. The [Tools tab](tab-tools.md) takes care of
+  always skipped - the summary at the end counts them. An image whose
+  `wolf.xtag.json` can't be read isn't captioned either, and counts as
+  failed, so it stands out. The [Tools tab](tab-tools.md) takes care of
   both.
 
 Two images with the same name and different extensions (`wolf.png` and
