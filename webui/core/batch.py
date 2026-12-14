@@ -125,7 +125,8 @@ def run_batch(
         stats.add(r.image)
         if r.status != "skipped":
             summary = pipeline.timing_summary(r.image)
-            log.info("[%d/%d] %s: %s%s%s", i, total, image_path.name, r.status,
+            empty = f" ({pipeline.EMPTY_RESULT} - no .txt)" if r.status == "done" and not r.text else ""
+            log.info("[%d/%d] %s: %s%s%s%s", i, total, image_path.name, r.status, empty,
                      f" in {summary}" if summary else "", stats.eta(total - i))
         if progress_cb:
             progress_cb(i, total, image_path, r.status, r.text, detail, r.image.outputs)
@@ -134,9 +135,10 @@ def run_batch(
             break
 
     log.info(
-        "Batch %s: %d captioned, %d skipped, %d failed in %s",
+        "Batch %s: %d captioned, %d skipped, %d failed in %s%s",
         "stopped" if result.aborted else "complete", result.done, result.skipped, result.failed,
         _duration(time.monotonic() - stats.start),
+        f" ({result.own_captions} skipped with their own caption file)" if result.own_captions else "",
     )
     stats.log_averages()
     return result

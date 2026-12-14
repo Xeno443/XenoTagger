@@ -404,6 +404,7 @@ def recaption_ui(items, index):
         return
     why_not, trigger = review.recaption_check(item.path)
     if why_not:
+        log.info("Review: not recaptioned - %s", why_not)
         yield out(f"Not recaptioned: {why_not}")
         return
 

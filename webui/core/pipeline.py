@@ -322,6 +322,8 @@ def _log_plan(plan: Plan) -> None:
                  f": {variant[:100]}{'...' if len(variant) > 100 else ''}" if variant else "")
         if len(variant) > 100:
             log.debug("  step %s full %s: %s", step.piece, step.backend.variant_label.lower(), step.variant)
+    if plan.tags_from_json:
+        log.info("  tags: read from each image's caption json (%s isn't set to Run)", plan.tag_backend.label)
     log.info(
         "  output: trigger %s (%r), tags %s, separator %r, %s",
         "on" if cfg.pipeline_trigger_on else "off", cfg.trigger_word, cfg.pipeline_tags_mode,
@@ -456,6 +458,7 @@ def caption_pieces(
         names = text_to_tags(result.pieces.get(plan.tag_backend.id, ""))
         if names:
             tags = plan.tag_backend.tags_from_names(cfg, names)
+        log.debug("%s: %d tag(s) from the caption json", name, len(names))
 
     for step in plan.captioners:
         if step.piece in result.pieces:
