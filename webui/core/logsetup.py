@@ -18,7 +18,7 @@ import json
 import logging
 from dataclasses import asdict, fields
 
-from .config import AppConfig
+from .config import SECRET_KEYS, AppConfig
 
 # Every top-level logger name our code logs under. "app" is a fixed name
 # (app.py runs as __main__, the ui modules log as "app" too). A new
@@ -44,12 +44,20 @@ def _short(value) -> str:
     return text if len(text) <= _VALUE_CHARS else text[:_VALUE_CHARS] + "..."
 
 
+def _shown(name: str, value) -> str:
+    """A setting's value for the log - secrets (config.SECRET_KEYS, the API
+    key) only as whether they're set."""
+    if name in SECRET_KEYS:
+        return "'***'" if value else "''"
+    return _short(value)
+
+
 def non_default_settings(cfg: AppConfig) -> str:
     """'key=value, ...' for every setting that differs from the built-in
     default - what this install actually changed."""
     defaults = asdict(AppConfig())
     current = asdict(cfg)
-    parts = [f"{f.name}={_short(current[f.name])}" for f in fields(AppConfig)
+    parts = [f"{f.name}={_shown(f.name, current[f.name])}" for f in fields(AppConfig)
              if current[f.name] != defaults[f.name]]
     return ", ".join(parts) or "(all defaults)"
 
@@ -58,6 +66,6 @@ def changed_settings(old: AppConfig, new: AppConfig) -> str:
     """'key: old -> new, ...' for a Save."""
     a, b = asdict(old), asdict(new)
     return ", ".join(
-        f"{f.name}: {_short(a[f.name])} -> {_short(b[f.name])}"
+        f"{f.name}: {_shown(f.name, a[f.name])} -> {_shown(f.name, b[f.name])}"
         for f in fields(AppConfig) if a[f.name] != b[f.name]
     )

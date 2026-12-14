@@ -290,7 +290,8 @@ def settings_get():
     """Every saved setting (settings.json's keys); api_key shows only
     whether one is set ("***")."""
     data = asdict(state.current_cfg)
-    data["api_key"] = "***" if data["api_key"] else ""
+    for key in config_mod.SECRET_KEYS:
+        data[key] = "***" if data[key] else ""
     return data
 
 

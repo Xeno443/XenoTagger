@@ -29,11 +29,13 @@ import time
 from typing import Any, Callable
 from urllib.parse import unquote
 
+from core.config import SECRET_KEYS
+
 log = logging.getLogger("app.api")
 
 RATE_LOG_SECONDS = 10.0
 POLLED = ("/v1/status", "/v1/batch", "/v1/downloads")  # GETs scripts call in a loop
-_SECRET_KEYS = {"api_key"}
+_SECRET_KEYS = set(SECRET_KEYS)
 _IMAGE_KEYS = {"image_base64"}
 
 

@@ -281,6 +281,9 @@ NOT_PIPELINE_KEYS = (
     "review_save_on_move", "debug_tab_enabled", "debug_extended_logging",
     "api_enabled", "api_key", "api_allow_settings", "api_allow_downloads",
 )
+# Settings never written to a log (core.logsetup, the API's access log)
+# or shown by the API - only whether they're set.
+SECRET_KEYS = ("api_key",)
 # Keys that only take effect on the next app launch (Restart app).
 APP_RESTART_KEYS = ("debug_tab_enabled", "hydra_tag_vocab_path", "api_enabled", "api_key")
 
