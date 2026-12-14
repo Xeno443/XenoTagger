@@ -112,4 +112,4 @@ The curated list has more:
 
 ---
 
-[← Review tab](tab-review.md) · [Manual home](README.md) · [Settings – Pipeline →](tab-settings-pipeline.md)
+[← Tools tab](tab-tools.md) · [Manual home](README.md) · [Settings – Pipeline →](tab-settings-pipeline.md)

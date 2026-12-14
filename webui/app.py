@@ -1,5 +1,5 @@
 """Gradio UI entry point and frame: Single-image captioning, Batch
-processing, Review, Models, Settings, and an opt-in Debuglog tab. The CLI
+processing, Review, Tools, Models, Settings, and an opt-in Debuglog tab. The CLI
 (cli.py) is a separate, independent entry point that shares core/ and
 backends/ with this file but not this file or ui/ - nothing UI-specific
 belongs in core/, or in a backend outside its settings_ui.py.
@@ -27,7 +27,8 @@ Coordination of shared, process-wide state:
   - core.pipeline's own lock: the pipeline's state (stopped/starting/
     started/stopping) and the plan it runs.
   - `_active_operation`/`operation_lock` (ui/operation.py): is a caption
-    job (single, batch, review) active, and has Interrupt been clicked.
+    job (single, batch, review) or a Tools run active, and has Interrupt
+    been clicked.
     Also the mutual-exclusion gate - only one job at a time.
   - `current_cfg`/`config_lock` (ui/state.py): the read-modify-write of
     current_cfg + config_mod.save() in Save settings, the Models tab's
@@ -80,7 +81,7 @@ import gradio as gr
 from backends import BACKENDS
 from core import config as config_mod
 from core import tag_vocab
-from ui import pipeline_status, state, tab_batch, tab_debuglog, tab_models, tab_review, tab_settings, tab_single
+from ui import pipeline_status, state, tab_batch, tab_debuglog, tab_models, tab_review, tab_settings, tab_single, tab_tools
 from ui.context import BuildContext
 from ui.css import ALL_CSS
 from ui.operation import current_operation, operation_lock, operation_status_text
@@ -229,6 +230,7 @@ def build_app() -> gr.Blocks:
             single = tab_single.build(ctx)
             batch = tab_batch.build(ctx)
             review = tab_review.build(ctx)
+            tab_tools.build(ctx)
             models = tab_models.build(ctx)
             settings = tab_settings.build(ctx)
             tab_debuglog.build(ctx)

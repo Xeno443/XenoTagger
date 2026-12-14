@@ -1,5 +1,5 @@
 """Operation tracking: is a long-running caption job (single/batch/review)
-active, and what stage of being interrupted is it in. Also the shared
+or a Tools run active,and what stage of being interrupted is it in. Also the shared
 Run/Interrupt button states every caption tab uses."""
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ log = logging.getLogger("app")  # fixed name, see app.py
 
 @dataclass
 class _Operation:
-    kind: str  # "single", "batch" or "review"
+    kind: str  # "single", "batch", "review" or "tools" (quick file work, no Interrupt)
     label: str  # human-readable, shown in the status bar
     stop_requested: bool = False
     abort_requested: bool = False

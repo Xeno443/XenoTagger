@@ -1,0 +1,304 @@
+"""The Tools tab: folder maintenance (core.tools) - one folder field, one
+section per tool. Always open, like Review: no models, no pipeline needed.
+
+Every Start button runs two steps:
+  1. _plan_ui: a dry run (core.tools, apply=False) whose summary goes into
+     the hidden pending box - "" when there's nothing to do (the infotext
+     says why, no popup).
+  2. _apply_ui, chained with .then(): its js= shows the summary in the
+     browser's own confirm popup (works from another machine too, unlike
+     the tkinter dialogs) and passes the box on - or CANCELLED. Only then
+     does the real run happen.
+
+A tool run is an operation (ui.operation, kind "tools") - quick file work,
+no Interrupt - so Batch/Recaption can't start meanwhile and vice versa:
+the Start buttons are disabled while any caption job runs (on_tick).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from typing import Callable
+
+import gradio as gr
+
+from backends import BACKENDS
+from core import pipeline, tools
+from core.tools import ToolResult
+from ui import state
+from ui.context import BuildContext
+from ui.dialogs import browse_directory_ui
+from ui.operation import current_operation, operation_blocked_by, operation_end, operation_lock, operation_start
+
+log = logging.getLogger("app")  # fixed name, see app.py
+
+CANCELLED = "\x00cancelled"
+BACKUP_WARNING = "Make a backup first!"
+LIST_LIMIT = 30  # entries per list in the infotext; the log has them all
+REMOVE_OTHERS_LABEL = "Pieces the current pipeline doesn't make"
+
+
+def _confirm_js(n_inputs: int) -> str:
+    """The apply step's js=: it gets the step's input values (the pending
+    summary first) and returns them for the Python handler."""
+    return (
+        f"(...args) => {{ const msg = args[0]; "
+        f"const out = msg ? (confirm(msg) ? msg : {json.dumps(CANCELLED)}) : ''; "
+        f"return [out, ...args.slice(1, {n_inputs})]; }}"
+    )
+
+
+def _count(n: int, noun: str) -> str:
+    return f"{n} {noun}{'' if n == 1 else 's'}"
+
+
+def _bullets(items: list[str]) -> list[str]:
+    lines = [f"- {item}" for item in items[:LIST_LIMIT]]
+    if len(items) > LIST_LIMIT:
+        lines.append(f"- ... and {len(items) - LIST_LIMIT} more (see the log)")
+    return lines
+
+
+# ------------------------------------------------------------------ tools
+
+class _Tool:
+    """One section's Start: how to run it and how to word its summary."""
+
+    def __init__(self, title: str, verb: str, past: str, noun: str,
+                 run: Callable[..., "ToolResult | str"], notes: Callable[[ToolResult, bool], list[str]] = lambda r, dry: []):
+        self.title, self.verb, self.past, self.noun = title, verb, past, noun
+        self.run = run  # (folder, apply, *options) -> ToolResult, or a str saying why not
+        self.notes = notes
+
+    def summary(self, folder, result: ToolResult, dry: bool) -> str:
+        if dry and not result.changed:
+            lines = [f"Nothing to {self.verb.lower()} in {folder}."]
+        elif dry:
+            lines = [f"{self.verb} {_count(result.changed, self.noun)} in {folder}?"]
+        else:
+            lines = [f"{self.past} {_count(result.changed, self.noun)}."]
+        if result.changed:
+            lines += self.notes(result, dry)
+        skipped = sum(result.skipped.values())
+        if skipped:
+            lines.append(f"Skipped {_count(skipped, 'image')}:")
+            lines += [f"- {n} {reason}" for reason, n in result.skipped.items()]
+        if result.failed:
+            lines.append(f"Failed: {len(result.failed)}")
+            lines += _bullets([f"{name}: {error}" for name, error in result.failed])
+        return "\n".join(lines)
+
+
+def _run_import(folder, apply, first_is_trigger):
+    return tools.import_captions(folder, state.current_cfg, BACKENDS, bool(first_is_trigger), apply)
+
+
+def _run_rerender(folder, apply, new_trigger):
+    return tools.rerender(folder, state.current_cfg, BACKENDS, new_trigger or "", apply)
+
+
+def _run_remove(folder, apply, which):
+    if not which:
+        return "Choose which pieces to remove."
+    keep = pipeline.make_plan(state.current_cfg, BACKENDS).required_pieces
+    if which == tools.EVERYTHING_ELSE and not keep:
+        return "The current pipeline makes no pieces - set a backend to Run in Settings -> Pipeline first."
+    return tools.remove_pieces(folder, state.current_cfg, BACKENDS, which, keep, apply)
+
+
+def _remove_notes(result: ToolResult, dry: bool) -> list[str]:
+    pieces = ", ".join(f"{p} ({n})" for p, n in result.notes.items())
+    return [f"{'Pieces to remove' if dry else 'Pieces removed'}: {pieces}",
+            "A caption json left without pieces is deleted together with its .txt."]
+
+
+def _handon_notes(result: ToolResult, dry: bool) -> list[str]:
+    n = result.notes.get("no .txt", 0)
+    return [f"{_count(n, 'image')} of these have no .txt and end up without a caption."] if n else []
+
+
+TOOLS = {
+    "import": _Tool("Import captions", "Import", "Imported", "caption", _run_import),
+    "rerender": _Tool("Re-render captions", "Rewrite", "Rewrote", "caption file", _run_rerender),
+    "remove": _Tool("Remove pieces", "Change", "Changed", "caption json", _run_remove, _remove_notes),
+    "broken": _Tool("Delete unreadable jsons", "Delete", "Deleted", "unreadable caption json",
+                    lambda folder, apply: tools.delete_broken(folder, apply)),
+    "handon": _Tool("Hand on a dataset", "Delete", "Deleted", "caption json",
+                    lambda folder, apply: tools.delete_jsons(folder, apply), _handon_notes),
+}
+
+
+# ------------------------------------------------------------------ handlers
+
+def _plan_ui(key: str):
+    tool = TOOLS[key]
+
+    def plan(folder_text, *options):
+        """-> (pending, infotext)."""
+        why_not = operation_blocked_by()
+        folder, error = tools.check_folder(folder_text)
+        if why_not or error:
+            return "", why_not or error
+        result = tool.run(folder, False, *options)
+        if isinstance(result, str):
+            return "", result
+        text = tool.summary(folder, result, dry=True)
+        if not result.changed:
+            return "", text
+        return f"{text}\n\n{BACKUP_WARNING}", "Waiting for confirmation..."
+    return plan
+
+
+def _apply_ui(key: str):
+    tool = TOOLS[key]
+
+    def apply(pending, folder_text, remove_choice, *options):
+        """-> (infotext, remove dropdown)."""
+        if not pending:
+            return gr.update(), gr.update()
+        if pending == CANCELLED:
+            return "Cancelled - nothing changed.", gr.update()
+        folder, error = tools.check_folder(folder_text)
+        if error:
+            return error, gr.update()
+        with operation_lock:
+            why_not = operation_blocked_by()
+            if not why_not:
+                operation_start("tools", f"Tools: {tool.title}")
+        if why_not:
+            return why_not, gr.update()
+        try:
+            result = tool.run(folder, True, *options)
+        finally:
+            operation_end()
+        if isinstance(result, str):
+            return result, gr.update()
+        text = tool.summary(folder, result, dry=False)
+        log.info("Tools: %s in %s - %s", tool.title, folder, text.replace("\n", " "))
+        return text, _remove_choices(folder_text, remove_choice)
+    return apply
+
+
+def _remove_choices(folder_text: str, current: str):
+    folder, error = tools.check_folder(folder_text)
+    found = tools.piece_ids_in(folder, state.current_cfg, BACKENDS) if not error else []
+    choices = [(REMOVE_OTHERS_LABEL, tools.EVERYTHING_ELSE)] + [(p, p) for p in found]
+    value = current if current in [v for _, v in choices] else tools.EVERYTHING_ELSE
+    return gr.update(choices=choices, value=value)
+
+
+def scan_ui(folder_text: str) -> str:
+    folder, error = tools.check_folder(folder_text)
+    if error:
+        return error
+    report = tools.scan(folder)
+    lines = [f"Scanned {_count(report.images, 'image')} in {folder}."]
+    if report.broken:
+        lines.append(f"Unreadable caption jsons ({len(report.broken)}) - \"Delete unreadable jsons\" removes them:")
+        lines += _bullets([f"{name}: {why}" for name, why in report.broken])
+    if report.issues:
+        lines.append(f"Last run had an issue ({len(report.issues)}) - Recaption them in Review or run Batch again:")
+        lines += _bullets([f"{name}: {issue}" for name, issue in report.issues])
+    if report.shared:
+        lines.append(f"Sharing a name with another image ({len(report.shared)}) - rename one of each:")
+        lines += _bullets(report.shared)
+    if report.own:
+        lines.append(f"Own captions ({report.own}) - \"Import captions\" turns them into caption jsons.")
+    if len(lines) == 1:
+        lines.append("No issues found.")
+    log.info("Tools: scanned %s - %s", folder, " ".join(lines[1:]))
+    return "\n".join(lines)
+
+
+def start_buttons_update(n: int) -> Callable:
+    """The tick/tab-select handler: Start buttons disabled while a caption
+    job (not a tool run) is active."""
+    def update():
+        with operation_lock:
+            op = current_operation()
+            ok = op is None or op.kind == "tools"
+        return tuple(gr.update(interactive=ok) for _ in range(n))
+    return update
+
+
+# ------------------------------------------------------------------ build
+
+def build(ctx: BuildContext):
+    with gr.Tab("Tools", id="tools") as tools_tab:
+        with gr.Row():
+            tools_dir = gr.Textbox(label="Directory of images", scale=4)
+            browse_btn = gr.Button("Browse...", scale=1)
+
+        gr.Markdown(
+            "### Import captions\n"
+            "Turns `.txt` captions not made by XenoTagger into caption jsons, so their tags can be "
+            "used and kept. Each `.txt` is then rewritten with the Output settings."
+        )
+        first_is_trigger = gr.Checkbox(label="First tag is the trigger word", value=False)
+        import_btn = gr.Button("Import")
+
+        gr.Markdown(
+            "### Re-render captions\n"
+            "Rewrites every `.txt` from its caption json with the Output settings. "
+            "Images whose last run had an issue are skipped."
+        )
+        new_trigger = gr.Textbox(
+            label="New trigger word", placeholder="Leave empty to keep each image's trigger word",
+        )
+        rerender_btn = gr.Button("Re-render")
+
+        gr.Markdown(
+            "### Remove pieces\n"
+            "Removes pieces from the caption jsons and rewrites the `.txt`. "
+            "A caption json left without pieces is deleted together with its `.txt`."
+        )
+        remove_choice = gr.Dropdown(
+            label="Remove", choices=[(REMOVE_OTHERS_LABEL, tools.EVERYTHING_ELSE)],
+            value=tools.EVERYTHING_ELSE, interactive=True,
+        )
+        remove_btn = gr.Button("Remove")
+
+        gr.Markdown(
+            "### Scan and fix issues\n"
+            "Lists unreadable caption jsons, images whose last run had an issue, and images sharing a "
+            "name. Deleting an unreadable json keeps the image's `.txt`."
+        )
+        with gr.Row():
+            scan_btn = gr.Button("Scan")
+            broken_btn = gr.Button("Delete unreadable jsons")
+
+        gr.Markdown(
+            "### Hand on a dataset\n"
+            "Deletes every caption json and keeps the images and `.txt` files."
+        )
+        handon_btn = gr.Button("Delete caption jsons")
+
+        tools_infotext = gr.Textbox(show_label=False, container=False, interactive=False, max_lines=40)
+        pending = gr.Textbox(visible=False)
+
+        browse_btn.click(browse_directory_ui, [tools_dir], [tools_dir])
+        tools_dir.change(_remove_choices, [tools_dir, remove_choice], [remove_choice], trigger_mode="always_last")
+        tools_tab.select(_remove_choices, [tools_dir, remove_choice], [remove_choice])
+        scan_btn.click(scan_ui, [tools_dir], [tools_infotext])
+
+        starts = {
+            "import": (import_btn, [first_is_trigger]),
+            "rerender": (rerender_btn, [new_trigger]),
+            "remove": (remove_btn, [remove_choice]),
+            "broken": (broken_btn, []),
+            "handon": (handon_btn, []),
+        }
+        for key, (btn, options) in starts.items():
+            inputs = [pending, tools_dir, remove_choice, *options]
+            btn.click(_plan_ui(key), [tools_dir, *options], [pending, tools_infotext]).then(
+                _apply_ui(key), inputs, [tools_infotext, remove_choice], js=_confirm_js(len(inputs)),
+            )
+
+        buttons = [btn for btn, _ in starts.values()]
+        gate = start_buttons_update(len(buttons))
+        ctx.on_tick(gate, [], buttons)
+        ctx.on_load(gate, [], buttons)
+        tools_tab.select(gate, [], buttons)
+
+    return tools_tab

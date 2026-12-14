@@ -155,7 +155,7 @@ delete the piece in [Review](tab-review.md).
 
 A `wolf.txt` without a json was written outside the pipeline (by hand,
 another tool, or XenoTagger v0.8). Batch and Review's **Recaption**
-always leave such images alone, and a damaged json too - the Tools tab
+always leave such images alone, and a damaged json too - the [Tools tab](tab-tools.md)
 takes care of them. If `wolf.png` and `wolf.jpg` are in the same folder,
 they would share their caption files, so both are skipped until one is
 renamed.

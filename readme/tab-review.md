@@ -71,7 +71,7 @@ bottom.
   not set to Run, the tags stay too and the captions are made from them.
   An image with its own caption or an unreadable `wolf.xtag.json` isn't
   recaptioned - the line at the bottom says what to do instead (delete
-  the own caption here, or use the Tools tab). While it runs, it turns
+  the own caption here, or use the [Tools tab](tab-tools.md)). While it runs, it turns
   into **Interrupt**.
 - **Save when moving to another image** - saves your changes by itself
   when you go to another image (arrows, table, Scan, Clear, Send to
@@ -103,4 +103,4 @@ started or not.
 
 ---
 
-[← Batch processing tab](tab-batch-processing.md) · [Manual home](README.md) · [Models tab →](tab-models.md)
+[← Batch processing tab](tab-batch-processing.md) · [Manual home](README.md) · [Tools tab →](tab-tools.md)

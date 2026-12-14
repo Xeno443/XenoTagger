@@ -64,7 +64,12 @@ def made_stamp() -> str:
 def read(image_path: Path) -> Optional[CaptionDoc]:
     """The image's caption json, None if it has none. Raises XtagError for
     one that can't be used - never guesses at a damaged file."""
-    path = doc_path(image_path)
+    return read_path(doc_path(image_path))
+
+
+def read_path(path: Path) -> Optional[CaptionDoc]:
+    """read() by the json's own path (Tools walks jsons whose image may be
+    gone)."""
     if not path.is_file():
         return None
     try:

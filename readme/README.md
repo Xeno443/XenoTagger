@@ -39,6 +39,7 @@ Not sure which vision model to use? See
 | [Single image](tab-single-image.md) | Caption one image and see every piece before saving. |
 | [Batch processing](tab-batch-processing.md) | Caption a whole folder. |
 | [Review](tab-review.md) | Go through a folder's captions, fix or delete pieces, caption single images again. |
+| [Tools](tab-tools.md) | Folder maintenance: import outside captions, rewrite caption files, remove pieces, fix unreadable files. |
 | [Models](tab-models.md) | Download models and pick the vision model. Includes the model recommendations. |
 | Settings | Everything else, in the sub-tabs below. |
 | [Debuglog](tab-debuglog.md) | The app's log and llama-server's output, live. Hidden until turned on in Settings – Debug. |
