@@ -18,6 +18,9 @@ provides:
     back) the old ones. A handle's load_outputs, if set, replaces
     save_inputs as the target (Pipeline adds its re-render triggers).
 and optionally:
+  - a handle's after_save = (fn, outputs): run after every Save (also
+    the one before Pipeline's Start/Restart), e.g. to empty a field that
+    only means something once (Settings -> API's new key)
   - abort_background() - stop background work before Restart app, e.g.
     llama's install worker
 
@@ -238,6 +241,14 @@ def _reload_pipeline_ui(renamed: bool):
     return settings_pipeline.load_values(state.current_cfg)
 
 
+def _after_save(event):
+    """Chains every sub-tab's after_save (fn, outputs) onto a Save event."""
+    for _, handle in _subtabs:
+        if (hook := getattr(handle, "after_save", None)) is not None:
+            event = event.then(hook[0], [], hook[1])
+    return event
+
+
 def build(ctx: BuildContext):
     _subtabs.clear()
     _SETTINGS_SUBTAB_ID_BY_LABEL.clear()
@@ -267,20 +278,19 @@ def build(ctx: BuildContext):
         pipeline_handle = _subtabs[0][1]
         # The pipeline refresh after Save puts "restart to apply" into
         # the status bar right away instead of on the next 8s tick.
-        ctx.after_pipeline_change(
+        ctx.after_pipeline_change(_after_save(
             save_settings_btn.click(save_settings_ui, settings_inputs, [settings_infotext, renamed_state])
             .then(_reload_pipeline_ui, [renamed_state], pipeline_handle.load_outputs)
-        )
+        ))
         restart_app_btn.click(restart_app_ui, [], [])
 
         # Pipeline's Start/Restart: save pending changes first.
         for button, run in ((pipeline_handle.start_btn, settings_pipeline.start_ui),
                             (pipeline_handle.restart_btn, settings_pipeline.restart_ui)):
-            ctx.after_pipeline_change(
+            ctx.after_pipeline_change(_after_save(
                 button.click(save_quietly_ui, settings_inputs, [settings_infotext, renamed_state])
                 .then(_reload_pipeline_ui, [renamed_state], pipeline_handle.load_outputs)
-                .then(run, [], pipeline_handle.status_outputs)
-            )
+            ).then(run, [], pipeline_handle.status_outputs))
 
     # Every sub-tab's fields from the saved config on page load - see the
     # module docstring.
