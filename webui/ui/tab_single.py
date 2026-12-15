@@ -121,6 +121,7 @@ def run_single_ui(image_path, trigger_word: str, tags_text: str, made_before: Op
         return
 
     operation_start("single", "Single-image captioning")
+    worker_started = False
     try:
         log.info("Single-image caption requested: %s%s", image_path, " (tags typed in)" if typed else "")
         if typed:
@@ -146,11 +147,14 @@ def run_single_ui(image_path, trigger_word: str, tags_text: str, made_before: Op
             except Exception as exc:  # noqa: BLE001 - surface to UI, don't crash app
                 log.exception("Single-image caption failed")
                 result_holder["error"] = str(exc)
+            finally:
+                operation_end()  # the worker's job, not the generator's - see tab_batch.run_batch_ui
             q.put(None)
 
         start = time.monotonic()
         thread = threading.Thread(target=worker, daemon=True)
         thread.start()
+        worker_started = True
         while (stage := q.get()) is not None:
             yield f"{stage}...", *_RESULT_NOOP, keep_tags, *no_controls
         thread.join()
@@ -186,7 +190,8 @@ def run_single_ui(image_path, trigger_word: str, tags_text: str, made_before: Op
         tags_out = result.pieces.get(tag_piece, "") if tag_piece else keep_tags
         yield status, *_result_view(made, trigger_word), tags_out, *idle_state
     finally:
-        operation_end()
+        if not worker_started:
+            operation_end()
 
 
 def interrupt_single_ui():

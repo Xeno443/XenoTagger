@@ -32,6 +32,14 @@ what's in them at click time; the preview listens to .input/.blur, which a
 re-render doesn't fire. The render runs on page load (ctx.on_load bumps
 version_state) so those listeners exist before the first Scan.
 
+A move answers first (infotext, image, states) and the boxes re-render
+after it, as a second event - seconds later with big images. Meanwhile
+the old boxes and their listeners are still there, so every action on
+the boxes locks them first (queue=False) and always ends in a re-render
+(staying on the image too, with what's typed - _handlers' settle), which
+unlocks them. Backstop: Loaded.path - a listener whose boxes belong to
+another image than the shown one refuses ("Still loading").
+
 gr.render rules from CLAUDE.md: only version_state triggers it,
 interactive=True explicitly, concurrency_limit=1. The hydra box keeps
 elem_id "review_tags_box" for static/tag_autocomplete.js (its
@@ -93,11 +101,23 @@ def _piece_ids() -> list[str]:
     return pipeline.make_plan(state.current_cfg, BACKENDS).required_pieces
 
 
+_NAME_MAX = 60  # longer file names are shortened in the table (the infotext has the full name)
+
+
+def _short_name(name: str) -> str:
+    """'a_very_long_name...end_of_it.png' - the start and the end (with the
+    extension) stay readable, "..." shows that something's left out."""
+    if len(name) <= _NAME_MAX:
+        return name
+    tail = 16
+    return name[:_NAME_MAX - tail - 3] + "..." + name[-tail:]
+
+
 def _status_table(items: list[ReviewItem], current_index: int = -1):
     """The File/Status table, the shown image's row highlighted through a
     pandas Styler (gr.Dataframe accepts one; --table-row-focus is the
     theme's own hover color, so no custom CSS)."""
-    df = pd.DataFrame([[item.path.name, item.status] for item in items], columns=["File", "Status"])
+    df = pd.DataFrame([[_short_name(item.path.name), item.status] for item in items], columns=["File", "Status"])
     if not (0 <= current_index < len(df)):
         return df
     return df.style.apply(
@@ -280,14 +300,40 @@ def scan_request_value() -> int:
 # Loaded, the rendered box keys and which of them are deleted, and takes
 # the boxes' values as its last arguments.
 
+_STILL_LOADING = "Still loading the image - try again in a moment."
+_ACT_SHOWN = 6  # shown_state's slot in act_outputs (version_state follows it)
+_VIEW_SHOWN = 5  # ... in view_outputs
+
+
 def _handlers(loaded: Optional[Loaded], keys: list[str], shown: dict):
     deleted = set(shown["deleted"])
 
     def texts_of(values) -> dict[str, Optional[str]]:
         return {k: (None if k in deleted else v) for k, v in zip(keys, values)}
 
+    def stale(items, index) -> bool:
+        """These boxes belong to another image than the one shown: a move's
+        re-render hasn't arrived yet and this render's listeners still run.
+        Saving them would write this image's texts into the other's json."""
+        return (loaded is not None and loaded.path is not None and 0 <= index < len(items)
+                and items[index].path != loaded.path)
+
+    def settle(out: tuple, shown_slot: int, values) -> tuple:
+        """An action that stays on the image re-renders the boxes anyway,
+        with what's in them now: build() locks them on every action and the
+        re-render is what unlocks them."""
+        out = list(out)
+        if not isinstance(out[shown_slot + 1], int):  # no fresh version_state = no re-render yet
+            texts = dict(shown["texts"])  # a deleted box keeps its text for Restore
+            texts.update({k: v for k, v in zip(keys, values) if k not in deleted})
+            out[shown_slot] = {"texts": texts, "deleted": sorted(deleted)}
+            out[shown_slot + 1] = next(_versions)
+        return tuple(out)
+
     def attempt(action, items, index, save_on_move, values):
-        return _attempt(action, items, index, loaded, texts_of(values), save_on_move)
+        if stale(items, index):  # the pending re-render unlocks the boxes
+            return _stay(_STILL_LOADING, None, False)
+        return settle(_attempt(action, items, index, loaded, texts_of(values), save_on_move), _ACT_SHOWN, values)
 
     def scan(directory_str, items, index, save_on_move, *values):
         return attempt({"scan": directory_str}, items, index, save_on_move, values)
@@ -305,20 +351,27 @@ def _handlers(loaded: Optional[Loaded], keys: list[str], shown: dict):
     # (after *values it would be keyword-only, never filled).
     def select(evt: gr.SelectData, items, index, save_on_move, *values):
         if _recaptioning():  # the table can't be disabled (see _REVIEW_NAV_BUSY)
+            # No re-render now - it would drop Recaption's .then; after_recaption re-renders.
             return _stay(gr.update(), None, False)
         row = evt.index[0] if isinstance(evt.index, (list, tuple)) else evt.index
         return attempt({"go": row}, items, index, save_on_move, values)
 
     def save(items, index, *values):
-        if loaded is None or not (0 <= index < len(items)) or _recaptioning():
-            return tuple(gr.update() for _ in range(_VIEW_LEN))
+        nothing = tuple(gr.update() for _ in range(_VIEW_LEN))
+        if _recaptioning():  # Save is disabled then; no re-render (see select)
+            return nothing
+        if stale(items, index):
+            return (_STILL_LOADING, *nothing[1:])
+        if loaded is None or not (0 <= index < len(items)):
+            return settle(nothing, _VIEW_SHOWN, values)
         return _view(items, index, _save(items, index, loaded, texts_of(values)).message)
 
     def after_recaption(result, items, index, *values):
         """Reloads the image after a Recaption: the remade pieces from disk,
         every other box keeps what's in it now (unsaved edits too)."""
         if not result or not (0 <= index < len(items)):
-            return tuple(gr.update() for _ in range(_VIEW_LEN))
+            # Still re-rendered: a table click during the Recaption locked the boxes.
+            return settle(tuple(gr.update() for _ in range(_VIEW_LEN)), _VIEW_SHOWN, values)
         item = items[index]
         item.status = review.item_status(item.path, _piece_ids(), item.conflict)
         out = list(_view(items, index, result["message"]))
@@ -338,11 +391,13 @@ def _handlers(loaded: Optional[Loaded], keys: list[str], shown: dict):
 
     def bar_save(pending, items, index, *values):
         """The bar's Save: save, then carry out the pending action."""
+        if stale(items, index):
+            return _stay(_STILL_LOADING, None, False)
         if loaded is None or not (0 <= index < len(items)) or not pending:
-            return _stay("", None, False)
+            return settle(_stay("", None, False), _ACT_SHOWN, values)
         result = _save(items, index, loaded, texts_of(values))
         if not result.ok:
-            return _stay(result.message, pending, True, items[index].path.name)
+            return settle(_stay(result.message, pending, True, items[index].path.name), _ACT_SHOWN, values)
         return (*_perform(pending, items, result.message), *_BAR_HIDDEN)
 
     def toggle(key):
@@ -409,6 +464,7 @@ def recaption_ui(items, index):
         return
 
     operation_start("review", f"Recaptioning {item.path.name}")
+    worker_started = False
     try:
         running = (gr.update(), COL_HIDDEN, COL_SHOWN, INTERRUPT_RESET, *_REVIEW_NAV_BUSY)
         idle = (gr.update(), COL_SHOWN, COL_HIDDEN, INTERRUPT_RESET, *_REVIEW_NAV_IDLE)
@@ -428,9 +484,12 @@ def recaption_ui(items, index):
             except Exception as exc:  # noqa: BLE001 - surface to UI, don't crash app
                 log.exception("Recaption failed")
                 holder["error"] = str(exc)
+            finally:
+                operation_end()  # the worker's job, not the generator's - see tab_batch.run_batch_ui
             q.put(None)
 
         threading.Thread(target=worker, daemon=True).start()
+        worker_started = True
         while (stage := q.get()) is not None:
             yield out(f"Recaptioning {item.path.name} - {stage}", controls=running)
 
@@ -450,7 +509,8 @@ def recaption_ui(items, index):
         result = {"new": r.image.new, "message": message} if changed else None
         yield out(message, result=result, controls=idle)
     finally:
-        operation_end()
+        if not worker_started:
+            operation_end()
 
 
 def interrupt_review_ui():
@@ -522,22 +582,46 @@ def build(ctx: BuildContext):
             act = late.act_outputs
             nav = [items_state, index_state, late.save_on_move, *boxes]
 
+            # Every action on the boxes locks them (and Delete/Restore) at
+            # once, without the queue, then runs; each one ends in a
+            # re-render, whose new boxes are unlocked. Without the lock, the
+            # old boxes stayed editable for seconds after a move - typing
+            # there was lost, a Save there hit the wrong image.
+            lockable = [*boxes, *(button for _, button in toggles)]
+
+            def lock(event):
+                # One output takes the update itself - a list would become the box's value.
+                locked = gr.update(interactive=False)
+                return event(
+                    (lambda: locked) if len(lockable) == 1 else (lambda: [locked] * len(lockable)),
+                    None, lockable, queue=False, show_progress="hidden",
+                )
+
+            def wire(event, fn, inputs, outputs):
+                if not lockable:
+                    return event(fn, inputs, outputs)
+                return lock(event).then(fn, inputs, outputs)
+
             for key, button in toggles:
-                button.click(h.toggle(key), boxes, [shown_state, version_state, late.preview])
+                wire(button.click, h.toggle(key), boxes, [shown_state, version_state, late.preview])
             for box in boxes:
                 # Not .change - a re-render fires that too (module docstring).
                 box.input(h.preview, boxes, [late.preview], trigger_mode="always_last")
                 box.blur(h.preview, boxes, [late.preview])
-            late.save_btn.click(h.save, [items_state, index_state, *boxes], late.view_outputs)
-            late.bar_save_btn.click(h.bar_save, [late.pending, items_state, index_state, *boxes], act)
-            review_scan_btn.click(h.scan, [review_dir, *nav], act)
+            wire(late.save_btn.click, h.save, [items_state, index_state, *boxes], late.view_outputs)
+            wire(late.bar_save_btn.click, h.bar_save, [late.pending, items_state, index_state, *boxes], act)
+            wire(review_scan_btn.click, h.scan, [review_dir, *nav], act)
             scan_request_state.change(h.scan, [review_dir, *nav], act)
-            review_browse_btn.click(browse_directory_ui, [review_dir], [review_dir]).then(
+            wire(review_browse_btn.click, browse_directory_ui, [review_dir], [review_dir]).then(
                 h.scan, [review_dir, *nav], act,
             )
-            review_clear_btn.click(h.clear, nav, act)
-            review_prev_btn.click(h.prev, nav, act)
-            review_next_btn.click(h.next, nav, act)
+            wire(review_clear_btn.click, h.clear, nav, act)
+            wire(review_prev_btn.click, h.prev, nav, act)
+            wire(review_next_btn.click, h.next, nav, act)
+            # Not chained, so h.select surely gets the click's SelectData as
+            # the event's own handler. The lock is quick, the move loads an image.
+            if lockable:
+                lock(late.table.select)
             late.table.select(h.select, nav, act)
             late.recaption_btn.click(recaption_ui, [items_state, index_state], late.recaption_outputs).then(
                 h.after_recaption, [late.recaption_result, items_state, index_state, *boxes], late.view_outputs,
