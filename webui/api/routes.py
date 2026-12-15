@@ -48,7 +48,7 @@ from api import jobs
 from backends import BACKENDS
 from core import config as config_mod
 from core import logsetup, pipeline, review, tools
-from core.batch import find_images, name_conflicts
+from core.batch import IMAGE_EXTENSIONS, find_images, name_conflicts
 from ui import pipeline_status, state
 from ui.downloads_queue import download_enqueue, download_snapshot
 from ui.notify import notify
@@ -173,6 +173,7 @@ def caption(req: CaptionRequest):
         raise HTTPException(400, "Send image_path or image_base64 (one of them).")
     if req.image_base64:
         data = req.image_base64.split(",", 1)[1] if req.image_base64.startswith("data:") else req.image_base64
+        data = "".join(data.split())  # MIME-style base64 has line breaks
         try:
             image = base64.b64decode(data, validate=True)
         except (binascii.Error, ValueError):
@@ -398,6 +399,8 @@ class ModelRequest(BaseModel):
 
 
 def _model_values(b, key: str, values: Optional[list]) -> list:
+    if key not in {row.key for row in b.list_models(state.current_cfg)}:
+        raise HTTPException(404, f"No model \"{key}\" for {b.label} - see GET /v1/models.")
     if values is not None:
         return values
     return [_option_default(o) for o in b.model_options(state.current_cfg, key)]
@@ -539,6 +542,8 @@ def _required() -> list[str]:
 
 
 def _review_load(path: Path) -> tuple[review.Loaded, bool]:
+    if path.suffix.lower() not in IMAGE_EXTENSIONS:  # a .txt as the image would become its own caption
+        raise HTTPException(400, jobs.NOT_AN_IMAGE.format(name=path.name))
     if not path.is_file():
         raise HTTPException(404, f"No such image: {path}")
     conflict = path in name_conflicts(find_images(path.parent))
@@ -592,6 +597,8 @@ def review_save(req: ReviewSave):
         if unknown:
             raise HTTPException(400, f"{image.name} has no piece(s) {', '.join(unknown)} "
                                      f"(it has {', '.join(loaded.pieces) or 'none'}).")
+        if req.text is not None:
+            raise HTTPException(400, f"{image.name} has a caption json - send pieces, not text.")
         trigger = req.trigger if "trigger" in req.model_fields_set else loaded.trigger
         texts = {p: (t if t is not None else "") for p, t in req.pieces.items()}
     elif loaded.kind == "own":
