@@ -200,7 +200,7 @@ trigger word in front.
 **Several caption lengths.** Run Hydra and llama-server with three
 variants, each with `{tags}`, and tag handling "On their own line". Put
 the tags first in the prompt and give word counts; "long" and "short"
-alone tend to come out the same length:
+alone tend to come out the same length. A simple starting point:
 
 | Variant | Prompt |
 |---|---|
@@ -211,15 +211,47 @@ alone tend to come out the same length:
 The tags help the model with details it would miss, but they can be
 wrong, and the model will often repeat a wrong tag.
 
-Two more things that show up in captions because of the prompt, not
-the model:
+**Recommended prompts for large models** (tested with Gemma 4 31B on a
+furry style dataset - for other content, change "anthro furry image" and
+the fur sentence). They leave the art style out on purpose: for a style
+LoRA, what every image shares but no caption names is what the LoRA
+learns, tied to the trigger word.
 
-- If the prompt says "If there is text in the image, quote it exactly",
-  add "otherwise do not mention text" - or many captions end with
-  "There is no text in the image.", which is noise for training.
-- Long captions tend to all start the same way ("A digital illustration
-  depicts ..."). A LoRA can pick that up as part of the style; something
-  like "Start with the subject, not with the art style or medium" helps.
+`long`:
+
+```
+Reference tags for this image, predicted automatically and possibly wrong: {tags}. Write a long descriptive caption of about 150 to 200 words for this anthro furry image as a single paragraph in a straightforward tone. Start with the character's species and what they are doing. Describe the species, body, fur colors and markings, hair, facial expression, pose, clothing, objects and setting, and quote any visible text exactly. For the fur, name the main colors and distinctive markings such as spots or stripes, but do not describe the white underside or countershading. Do not count fingers or toes. Put the framing into the sentence about the pose, in plain terms such as close-up, upper body, full body, from the side, from behind or from below, for example "shown full body, she sits upright". Do not mention the frame, the center or the composition, and do not use film terms like medium shot or camera angle. Do not describe the art style, medium, rendering, line work or shading, and do not use words like illustration, drawing, digital art or cartoon. Only mention what is there: never say that something is absent, missing or not visible. If there is nudity or sexual activity, describe it explicitly and precisely, without euphemism. Use the reference tags to identify the species and to name known characters, but do not list the tags and do not mention anything from them that you cannot clearly see. Only describe what is clearly visible, do not guess. Do not mention the mood or feeling of the image. Do not start with meta phrases like "This image shows". Do not use markdown.
+```
+
+`medium`:
+
+```
+Reference tags for this image, predicted automatically and possibly wrong: {tags}. Write a medium-length descriptive caption of about 80 words for this anthro furry image as a single paragraph in a straightforward tone. Start with the character's species and what they are doing. Describe the species, body, fur colors, facial expression, pose, clothing, main objects and setting, and quote any prominent visible text exactly. For the fur, name the main colors and distinctive markings such as spots or stripes, but do not describe the white underside or countershading. Do not count fingers or toes. Put the framing into the sentence about the pose, in plain terms such as close-up, upper body, full body, from the side, from behind or from below, for example "shown full body, she sits upright". Do not mention the frame, the center or the composition, and do not use film terms like medium shot or camera angle. Do not describe the art style, medium, rendering, line work or shading, and do not use words like illustration, drawing, digital art or cartoon. Only mention what is there: never say that something is absent, missing or not visible. If there is nudity or sexual activity, describe it explicitly and precisely, without euphemism. Use the reference tags to identify the species and to name known characters, but do not list the tags and do not mention anything from them that you cannot clearly see. Only describe what is clearly visible, do not guess. Do not mention the mood or feeling of the image. Do not start with meta phrases like "This image shows". Do not use markdown.
+```
+
+`short`:
+
+```
+Reference tags for this image, predicted automatically and possibly wrong: {tags}. Write a short caption of one sentence, at most 30 words, for this anthro furry image in a straightforward tone, naming the species or character, the main action or pose, and the most important clothing or objects. Do not describe the art style or medium, and do not use words like illustration, drawing, digital art or cartoon. Only mention what is there, never what is absent. If there is nudity or sexual activity, state it explicitly. Use the reference tags to identify the species and to name known characters, but do not list the tags. Only describe what is clearly visible. Do not start with meta phrases like "This image shows". Do not use markdown.
+```
+
+What the extra rules are for - each fixes something that showed up in
+every caption, which a LoRA would learn as part of the style:
+
+- "Never say that something is absent" - without it, captions end with
+  "There is no text in the image."
+- Framing in the pose sentence - asked for on its own, the model writes
+  "The camera angle is a medium shot ..." into every caption; told only
+  where not to put it, it moves the same sentence elsewhere.
+- "Start with the character's species ..." - otherwise every caption
+  opens alike ("A digital illustration depicts ...", "A full body view
+  shows ...").
+- "Do not count fingers or toes" - e621 tags like "5 fingers" turn into
+  "showing five fingers on each hand".
+
+For a character LoRA it's the other way round: describe the art style
+(so it stays changeable) and leave out what the character always looks
+like.
 
 **Captions without tags in the file.** As above, but tag handling "Not
 written": the tags still help the prompts, and `wolf.txt` only has
