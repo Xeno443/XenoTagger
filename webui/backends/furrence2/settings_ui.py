@@ -76,6 +76,7 @@ def _install_start_ui() -> str:
     with _install_lock:
         if _install_thread is not None:
             return "An install is already in progress."
+        _install_last[0] = ""  # no stale result while this one runs
         _install_thread = threading.Thread(target=_install_worker, daemon=True)
         _install_thread.start()
     return "Installing Furrence2 dependencies (torch if missing, then transformers 4.46 into furrence2/lib)..."

@@ -509,7 +509,10 @@ def backend_install(backend_id: str, req: Optional[InstallRequest] = None):
     b, mod = _installable(backend_id)
     _not_busy()
     choice = req.choice if req else None
-    started, message = mod.install_start(choice)
+    try:
+        started, message = mod.install_start(choice)
+    except ValueError as exc:  # e.g. an unknown llama.cpp build
+        raise HTTPException(400, str(exc)) from None
     if not started:
         raise HTTPException(409, message)
     log.info("API: install of %s started (%s)", b.label, choice or "default")

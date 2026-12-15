@@ -115,6 +115,7 @@ def _hydra_install_start_ui() -> str:
         if _hydra_install_thread is not None and _hydra_install_thread.is_alive():
             return "An install is already in progress."
         _hydra_install_running = True
+        _hydra_install_last[0] = ""  # no stale result while this one runs
         _hydra_install_thread = threading.Thread(target=_hydra_install_worker, daemon=True)
         _hydra_install_thread.start()
     return "Installing Hydra dependencies (torch + friends - this downloads several GB)..."

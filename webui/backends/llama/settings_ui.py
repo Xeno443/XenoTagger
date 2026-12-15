@@ -124,7 +124,7 @@ def _llama_install_start_ui(backend_id: str) -> str:
         return "Stop the pipeline first (Settings -> Pipeline) - llama-server is running."
     with _install_lock:
         _install_abort_requested = False
-        _install_state.update(phase="planning", bytes_done=0, bytes_total=0)
+        _install_state.update(phase="planning", bytes_done=0, bytes_total=0, last="")  # last: no stale result
         _install_thread = threading.Thread(target=_install_worker, args=(backend_id,), daemon=True)
         _install_thread.start()
     return f"Installing {LLAMA_BACKENDS[backend_id].label} - resolving latest release..."
@@ -144,12 +144,13 @@ def abort_background() -> None:
 
 def install_start(choice: Optional[str] = None) -> tuple[bool, str]:
     """The install contract the API uses (api.routes, backends/{id}/install):
-    (started, message). choice: a llama.cpp build from install_status()'s
-    choices; None = the installed one, else the default. Same checks and
+    (started, message); ValueError for an unknown choice. choice: a
+    llama.cpp build from install_status()'s choices; None = the installed
+    one, else the default. Same checks and
     the same worker as the Install button, so the page shows its progress."""
     backend_id = choice or _llama_backend_dropdown_default()
-    if backend_id not in LLAMA_BACKENDS:
-        return False, f"Unknown llama.cpp build \"{backend_id}\" ({', '.join(LLAMA_BACKENDS)})."
+    if backend_id not in LLAMA_BACKENDS:  # a wrong request, not a state - the API answers 400
+        raise ValueError(f"Unknown llama.cpp build \"{backend_id}\" ({', '.join(LLAMA_BACKENDS)}).")
     with _install_lock:
         busy = _install_thread is not None and _install_thread.is_alive()
     message = _llama_install_start_ui(backend_id)
