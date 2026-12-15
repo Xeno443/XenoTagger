@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Optional
 
 from core import pipeline, review, xtag
-from core.batch import find_images, run_batch
+from core.batch import find_images, name_conflicts, run_batch
 from ui import pipeline_status
 from ui.operation import (
     current_operation, operation_end, operation_interrupt_click, operation_lock, operation_set_label,
@@ -148,12 +148,14 @@ class FileOutcome:
 
 def caption_file(image_path: Path, mode: str, trigger_word: Optional[str]) -> FileOutcome:
     """Review's Recaption (mode "redo"; trigger_word None = keep the
-    image's) or "missing". Own captions and unreadable jsons are refused,
-    with Review's reason."""
+    image's) or "missing". Name-sharing images, own captions and unreadable
+    jsons are refused, with Review's reason."""
     if mode not in pipeline.MODES:
         raise JobError(400, f"mode must be one of {', '.join(pipeline.MODES)}.")
     if not image_path.is_file():
         raise JobError(404, f"No such image: {image_path}")
+    if image_path in name_conflicts(find_images(image_path.parent)):
+        raise JobError(409, review.CONFLICT_MESSAGE)  # as Review's Recaption
     why_not, saved_trigger = review.recaption_check(image_path)
     if why_not:
         raise JobError(409, why_not)

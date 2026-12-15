@@ -5,7 +5,9 @@ FastAPI app Gradio runs: the routes (api.routes) go into their own
 FastAPI app mounted at /xtapi, so /xtapi/docs and /xtapi/openapi.json list
 only them. Errors are FastAPI's usual {"detail": "..."} with a status code
 (400 bad request, 401 key, 403 origin/host, 404 not found, 409 busy or
-wrong pipeline state, 413 body too big, 429 too many requests).
+wrong pipeline state, 413 body too big, 429 too many requests). An
+unexpected error (a bug) answers 500 {"detail": UNEXPECTED}; its
+traceback goes to app.log (api.accesslog).
 
 Network access (cfg.api_listen/api_https, decided once by app.main at
 launch - mount() gets the outcome): listening, the API answers other
@@ -41,6 +43,7 @@ import time
 from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from starlette.middleware import Middleware
 
 from api.accesslog import AccessLog
@@ -55,6 +58,7 @@ LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "[::1]"}
 RATE_BURST = 30
 RATE_PER_SECOND = 10.0
 MAX_BODY_BYTES = 64 * 1024 * 1024
+UNEXPECTED = "Unexpected error - see app.log."
 
 
 class _Bucket:
@@ -126,6 +130,12 @@ def build() -> FastAPI:
         dependencies=[Depends(guard)],
     )
     sub.include_router(routes.router)
+
+    @sub.exception_handler(Exception)
+    async def _unexpected(request: Request, exc: Exception):
+        # Starlette sends this answer, then re-raises - AccessLog logs the traceback.
+        return JSONResponse({"detail": UNEXPECTED}, status_code=500)
+
     return AccessLog(sub, PREFIX)  # every call logged (api.accesslog)
 
 

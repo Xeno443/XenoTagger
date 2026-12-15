@@ -207,6 +207,7 @@ class AccessLog:
         body = bytearray()
         out = bytearray()
         status = {"code": 500}
+        started = {"yes": False}
 
         async def receive_logged():
             message = await receive()
@@ -217,12 +218,19 @@ class AccessLog:
         async def send_logged(message):
             if message["type"] == "http.response.start":
                 status["code"] = message["status"]
+                started["yes"] = True
             elif message["type"] == "http.response.body":
                 out.extend(message.get("body", b""))
             await send(message)
 
         try:
             await self.app(scope, receive_logged, send_logged)
+        except Exception:
+            # A bug in a route: the sub-app's handler has answered 500
+            # already (api.server) - only the traceback is left to keep.
+            log.exception("API: %s %s failed", scope.get("method"), scope.get("path"))
+            if not started["yes"]:
+                raise  # nothing was sent - let the server answer
         finally:
             try:
                 self._log(scope, bytes(body), status["code"], bytes(out), time.monotonic() - start)
