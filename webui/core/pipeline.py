@@ -541,6 +541,13 @@ def caption_pieces(
 
 # ------------------------------------------------------------------ render
 
+def clean_trigger(trigger: Optional[str]) -> str:
+    """A trigger word on one line: line breaks and runs of whitespace become
+    one space - a line break would split every caption line in two, which
+    a trainer reads as two captions."""
+    return " ".join((trigger or "").split())
+
+
 def render(cfg: AppConfig, captions: list[str], tag_names: Optional[list[str]], trigger: str) -> str:
     """The caption file's text: one line per caption (each folded onto one
     line - a trainer reading lines as separate captions must not split
@@ -558,7 +565,7 @@ def render(cfg: AppConfig, captions: list[str], tag_names: Optional[list[str]], 
     elif tag_text and cfg.pipeline_tags_mode != "none":
         lines.append(tag_text)
 
-    trigger = trigger.strip()
+    trigger = clean_trigger(trigger)
     if cfg.pipeline_trigger_on and trigger:
         lines = [
             line if line.lower() == trigger.lower() or line.lower().startswith(f"{trigger.lower()},")
@@ -715,7 +722,7 @@ def process_file(
     log.debug("%s: mode %s, json pieces: %s, trigger in json: %r", image_path.name, mode,
               ", ".join(doc.pieces) or "none", doc.trigger)
 
-    field_trigger = (cfg.trigger_word if trigger_word is None else trigger_word).strip()
+    field_trigger = clean_trigger(cfg.trigger_word if trigger_word is None else trigger_word)
     if field_trigger:
         trigger = field_trigger
     elif mode == "redo":

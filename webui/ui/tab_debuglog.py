@@ -72,6 +72,7 @@ def setup_logging() -> None:
     root.addHandler(file_handler)
 
     logsetup.set_extended(state.current_cfg.debug_extended_logging)
+    logsetup.quiet_windows_disconnects()
 
 
 def get_python_debug_text() -> str:

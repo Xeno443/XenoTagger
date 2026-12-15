@@ -36,7 +36,8 @@ from .backend import Backend
 from .batch import find_images, name_conflicts
 from .config import AppConfig
 from .pipeline import (
-    caption_path, piece_order, read_caption, render, render_doc, tags_to_text, text_to_tags, write_caption,
+    caption_path, clean_trigger, piece_order, read_caption, render, render_doc, tags_to_text, text_to_tags,
+    write_caption,
 )
 
 log = logging.getLogger(__name__)
@@ -249,7 +250,7 @@ def rerender(folder: Path, cfg: AppConfig, backends: Iterable[Backend],
     a tags-only json as the plain tag list); new_trigger (when not empty)
     becomes every image's trigger first."""
     backends = list(backends)
-    new_trigger = (new_trigger or "").strip()
+    new_trigger = clean_trigger(new_trigger)
 
     def one(image: Path, apply: bool) -> Outcome:
         try:
