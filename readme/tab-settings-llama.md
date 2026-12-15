@@ -98,9 +98,11 @@ These apply in both modes, to every llama caption.
   tells the model to answer right away. Models without a thinking mode
   aren't affected either way. If you turn it on, raise Max tokens (4096
   or more) and Context size to match.
-- **Request timeout (seconds)** - default `300`. How long one caption
-  may take before XenoTagger gives up on it. Raise it on slow hardware
-  (a model mostly on the CPU) or with thinking on.
+- **Request timeout (seconds)** - default `300`. How long llama-server
+  may stay silent before XenoTagger gives up on the caption - mostly
+  the wait before the first word, while it reads the image and the
+  prompt. A long caption that's being written never runs into it, however
+  long it takes. Raise it on slow hardware (a model mostly on the CPU).
 
 ## Image resizing
 

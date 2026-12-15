@@ -350,7 +350,9 @@ def build(ctx: BuildContext):
                 value=cfg.llama_thinking,
             )
             request_timeout = gr.Number(
-                label="Request timeout (seconds)", value=cfg.request_timeout, precision=0
+                label="Request timeout (seconds)", value=cfg.request_timeout, precision=0,
+                info="How long llama-server may stay silent (mostly reading the image, before the first word). "
+                     "A caption that's being written never times out.",
             )
 
         # Image resizing only affects what's sent to llama-server - Hydra

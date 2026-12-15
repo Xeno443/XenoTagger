@@ -39,6 +39,26 @@ def set_extended(on: bool) -> None:
         logging.getLogger(name).setLevel(level)
 
 
+class _WindowsDisconnectFilter(logging.Filter):
+    """Drops asyncio's "Exception in callback
+    _ProactorBasePipeTransport._call_connection_lost()" with a
+    ConnectionResetError ([WinError 10054]): Windows' event loop logs that
+    traceback whenever a client (a browser tab, a script) drops its
+    connection - harmless, but 8 lines each, a hundred per session, burying
+    the real errors in app.log. Everything else from asyncio stays."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        exc = record.exc_info[1] if record.exc_info else None
+        return not (isinstance(exc, ConnectionResetError) and "_call_connection_lost" in record.getMessage())
+
+
+def quiet_windows_disconnects() -> None:
+    """Called once by the GUI's log setup (the CLI serves no connections)."""
+    asyncio_log = logging.getLogger("asyncio")
+    if not any(isinstance(f, _WindowsDisconnectFilter) for f in asyncio_log.filters):
+        asyncio_log.addFilter(_WindowsDisconnectFilter())
+
+
 def _short(value) -> str:
     text = repr(" ".join(value.split())) if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
     return text if len(text) <= _VALUE_CHARS else text[:_VALUE_CHARS] + "..."
