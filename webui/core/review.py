@@ -104,6 +104,9 @@ class Loaded:
     issue: str = ""  # json: the last run's issue
     text: str = ""  # own: wolf.txt ("" = none); broken/conflict: wolf.txt, read-only
     error: str = ""  # broken/conflict: why it's read-only
+    # The image it was loaded from (load(); None for Single's results) - lets
+    # Review refuse a Save from boxes that belong to another image.
+    path: Optional[Path] = None
 
 
 OWN_BOX = ""  # the texts key of an "own" image's one box
@@ -122,15 +125,15 @@ def _read_text(path: Path) -> str:
 def load(image_path: Path, cfg: AppConfig, backends: Iterable[Backend], conflict: bool = False) -> Loaded:
     txt = caption_path(image_path)
     if conflict:
-        return Loaded("conflict", text=_read_text(txt), error=CONFLICT_MESSAGE)
+        return Loaded("conflict", text=_read_text(txt), error=CONFLICT_MESSAGE, path=image_path)
     try:
         doc = xtag.read(image_path)
     except xtag.XtagError as exc:
-        return Loaded("broken", text=_read_text(txt), error=str(exc))
+        return Loaded("broken", text=_read_text(txt), error=str(exc), path=image_path)
     if doc is None:
-        return Loaded("own", text=_read_text(txt))
+        return Loaded("own", text=_read_text(txt), path=image_path)
     order = piece_order(cfg, backends, doc.pieces)
-    return Loaded("json", doc.trigger, {p: doc.pieces[p] for p in order}, doc.issue)
+    return Loaded("json", doc.trigger, {p: doc.pieces[p] for p in order}, doc.issue, path=image_path)
 
 
 def missing(loaded: Loaded, piece_ids: Iterable[str]) -> list[str]:

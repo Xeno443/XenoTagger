@@ -71,6 +71,7 @@ def run_batch_ui(directory_str, mode, trigger_word):
         return
 
     operation_start("batch", "Batch captioning")
+    worker_started = False
     try:
         running_state = (RUN_IDLE, COL_HIDDEN, COL_SHOWN, INTERRUPT_RESET)
         idle_state = (RUN_IDLE, COL_SHOWN, COL_HIDDEN, INTERRUPT_RESET)
@@ -100,11 +101,18 @@ def run_batch_ui(directory_str, mode, trigger_word):
             except Exception as exc:  # noqa: BLE001 - surface to UI, don't crash app
                 log.exception("Batch failed")
                 result_holder["error"] = str(exc)
+            finally:
+                # The worker ends the operation, not this generator: a reload
+                # or a closed tab cancels the generator while the batch goes
+                # on, and it must stay the active operation (status bar,
+                # Interrupt, nothing else may start) until it really ends.
+                operation_end()
             q.put(None)
 
         thread = threading.Thread(target=worker, daemon=True)
         start_time = time.monotonic()
         thread.start()
+        worker_started = True
 
         # One infotext line that always carries the fullest currently
         # known context (file, step, N/total, avg, ETA) - a separate
@@ -192,7 +200,8 @@ def run_batch_ui(directory_str, mode, trigger_word):
         notify(f"Batch captioning {summary}", level="warning" if (r.failed or r.conflicts or crashed) else "info")
         yield summary, last_file, last_image, last_caption, *idle_state
     finally:
-        operation_end()
+        if not worker_started:
+            operation_end()
 
 
 def interrupt_batch_ui():

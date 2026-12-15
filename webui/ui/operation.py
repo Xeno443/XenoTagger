@@ -70,6 +70,11 @@ def operation_start(kind: str, label: str) -> None:
 
 
 def operation_end() -> None:
+    """Called by the job's worker thread when the work is really over -
+    never by a tab's generator once its worker runs: Gradio cancels the
+    generator when the page reloads or closes, while the worker goes on
+    (it would run untracked: status bar idle, Interrupt dead, a second job
+    could start)."""
     global _active_operation
     with operation_lock:
         _active_operation = None
