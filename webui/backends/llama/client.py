@@ -179,13 +179,41 @@ def _image_to_data_url(
         data = image
 
     resize_note = None
-    if resize_enabled:
-        data, resize_note = _resize_for_target_mp(data, resize_target_mp, snap_enabled, snap_multiple)
-        if resize_note:
-            mime = "image/jpeg"
+    try:
+        if resize_enabled:
+            data, resize_note = _resize_for_target_mp(data, resize_target_mp, snap_enabled, snap_multiple)
+            if resize_note:
+                mime = "image/jpeg"
+        if not resize_note:
+            data, mime = _as_llama_image(data)
+    except (OSError, ValueError, Image.DecompressionBombError) as exc:
+        # A truncated file, a decompression bomb (over ~179 MP), not an image.
+        raise ClientError(f"can't read the image: {exc}") from exc
 
     encoded = base64.b64encode(data).decode("ascii")
     return f"data:{mime};base64,{encoded}", resize_note
+
+
+# What llama.cpp's image loader reads for sure; everything else (webp, bmp,
+# gif, animated images) is sent as a PNG of its first frame.
+LLAMA_FORMATS = {"PNG": "image/png", "JPEG": "image/jpeg"}
+
+
+def _as_llama_image(data: bytes) -> tuple[bytes, str]:
+    """(bytes, mime) llama-server can read: PNG/JPEG unchanged, anything
+    else converted to PNG - an image under the resize target (or with
+    resizing off) is otherwise sent as it is, and llama-server answers
+    "Failed to load image" for a webp."""
+    with Image.open(io.BytesIO(data)) as img:
+        if img.format in LLAMA_FORMATS and not getattr(img, "is_animated", False):
+            return data, LLAMA_FORMATS[img.format]
+        img.seek(0)
+        frame = img.convert("RGBA" if "A" in img.getbands() or img.mode == "P" else "RGB")
+        buf = io.BytesIO()
+        frame.save(buf, format="PNG")
+        log.debug("Image sent to llama-server as PNG (was %s%s)", img.format,
+                  ", animated" if getattr(img, "is_animated", False) else "")
+        return buf.getvalue(), "image/png"
 
 
 class LlamaClient:

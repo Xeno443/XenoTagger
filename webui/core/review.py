@@ -44,7 +44,7 @@ from .backend import Backend
 from .batch import find_images, name_conflicts
 from .config import AppConfig
 from .pipeline import (
-    EMPTY_RESULT, caption_path, piece_order, render_doc, tags_to_text, text_to_tags, write_caption,
+    EMPTY_RESULT, caption_path, piece_order, read_caption, render_doc, tags_to_text, text_to_tags, write_caption,
 )
 
 log = logging.getLogger(__name__)
@@ -111,10 +111,10 @@ OWN_BOX = ""  # the texts key of an "own" image's one box
 
 def _read_text(path: Path) -> str:
     try:
-        return path.read_text(encoding="utf-8")
+        return read_caption(path)  # cp1252 captions (older Windows tools) too, not an empty box
     except FileNotFoundError:
         return ""
-    except (OSError, UnicodeDecodeError) as exc:
+    except OSError as exc:
         log.warning("Could not read %s: %s", path, exc)
         return ""
 

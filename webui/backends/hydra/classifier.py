@@ -29,6 +29,7 @@ status() needs to work, before the optional deps are ever installed).
 
 from __future__ import annotations
 
+import io
 import logging
 import threading
 import time
@@ -171,6 +172,26 @@ def label_categories() -> dict[str, str]:
     return _categories
 
 
+def _load_image(model, source: Union[str, bytes]):
+    """model.load_image (pyvips), or - for a format the bundled libvips
+    can't read, e.g. .bmp - the same image converted to PNG by Pillow."""
+    try:
+        return model.load_image(source)
+    except Exception as first:  # noqa: BLE001 - pyvips.Error and friends; retried below
+        try:
+            from PIL import Image
+
+            with Image.open(source if isinstance(source, str) else io.BytesIO(source)) as img:
+                img.seek(0)
+                frame = img.convert("RGBA" if "A" in img.getbands() or img.mode == "P" else "RGB")
+                buf = io.BytesIO()
+                frame.save(buf, format="PNG")
+        except Exception:  # noqa: BLE001 - Pillow can't read it either: pyvips' error is the one to show
+            raise first from None
+        log.debug("Hydra: pyvips couldn't read the image (%s) - converted by Pillow", str(first).strip())
+        return model.load_image(buf.getvalue())
+
+
 def classify(image: Union[str, Path, bytes], cfg: AppConfig) -> HydraResult:
     """Raises HydraError if nothing is currently loaded (see load()) or
     if classification itself fails for any reason - the pipeline records
@@ -186,7 +207,7 @@ def classify(image: Union[str, Path, bytes], cfg: AppConfig) -> HydraResult:
         from .vendor.rr_hydra import image as hydra_image
 
         source = str(image) if isinstance(image, Path) else image
-        tensor = model.load_image(source)
+        tensor = _load_image(model, source)
         patches, sizes = hydra_image.stack(
             [tensor], 16, model.image_config.max_seqlen, device=_device,
         )

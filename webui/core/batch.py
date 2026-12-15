@@ -107,7 +107,11 @@ def run_batch(
             continue
 
         stage_cb = (lambda s, _path=image_path: on_stage(_path, s)) if on_stage else None
-        r = process_file(plan, image_path, trigger_word, mode, should_stop, stage_cb)
+        try:
+            r = process_file(plan, image_path, trigger_word, mode, should_stop, stage_cb)
+        except Exception as exc:  # noqa: BLE001 - one image never ends the batch
+            log.exception("%s failed unexpectedly", image_path.name)
+            r = pipeline.FileResult("failed", pipeline.ImageResult({}, errors=[pipeline.unexpected(exc)]))
         if r.status == "done":
             result.done += 1
             detail = "; ".join(f"{piece}: {out.note}" for piece, out in r.image.outputs.items() if out.note)
