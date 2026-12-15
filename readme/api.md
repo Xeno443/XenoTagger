@@ -30,17 +30,48 @@ running app answers HTTP requests with JSON.
    on Save.
 5. **Save settings**, then **Restart app**.
 
-The status bar then shows `API: on`. The API lives on the app's own
-address, under `/xtapi/v1/`:
+The status bar then shows `API: on (this PC)`. The API lives on the
+app's own address, under `/xtapi/v1/`:
 
     http://127.0.0.1:7901/xtapi/v1/status
 
 **`http://127.0.0.1:7901/xtapi/docs`** lists every route with its
 fields, and lets you try them in the browser.
 
-Only programs on the same PC can reach the API. Web pages open in your
-browser can't use it: requests coming from a web page on another site
-are refused.
+Only programs on the same PC can reach the API, unless you turn on
+network access (below). Web pages open in your browser can't use it:
+requests coming from a web page on another site are refused.
+
+## Network access and HTTPS
+
+In the **Network** part of Settings – API. Both need **Restart app**.
+
+- **Listen on the network**: other machines can use the API too, at this
+  PC's name or address (Settings – API lists them, e.g.
+  `http://192.168.1.20:7901/xtapi/v1`). Only while an API key is set:
+  without one the app stays on this PC, and if you remove the key while
+  it runs, other machines are refused again. The web page itself always
+  stays on this PC - other machines get a short "only available on the
+  PC it runs on" message for it. The first time, Windows may ask whether
+  Python may use the network: allow it for your private network.
+  Without HTTPS the traffic, the key included, isn't encrypted - fine for
+  testing at home, not on a network you don't trust.
+- **Use HTTPS**: encrypts the traffic - the web page's too, its address
+  becomes `https://127.0.0.1:7901`. Click **Make certificate** first: it
+  makes a self-signed certificate for this PC (with the openssl that
+  comes with the portable install) and shows its fingerprint. Browsers
+  warn once that they don't know the certificate - that's expected for
+  a self-signed one. Scripts either skip the certificate check (Python
+  `requests`: `verify=False`, curl: `-k`, PowerShell:
+  `-SkipCertificateCheck`) or compare the fingerprint. A new certificate
+  needs Restart app.
+
+If something doesn't work - no key, no or a broken certificate, the app
+can't start with them - XenoTagger starts anyway, on this PC only, and
+tells you why: a message, the status bar (`network settings not used`)
+and the **Right now** line on Settings – API. It never falls back to the
+network without HTTPS when you asked for HTTPS. Your saved settings stay
+as they are, so the next start tries again.
 
 ## How it behaves
 

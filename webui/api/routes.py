@@ -248,7 +248,7 @@ def interrupt():
 # ------------------------------------------------------------------ settings
 
 # The API's own settings (Settings -> API) - never changed through the API.
-API_KEYS = ("api_enabled", "api_key_hash", "api_allow_settings", "api_allow_downloads")
+API_KEYS = ("api_enabled", "api_key_hash", "api_allow_settings", "api_allow_downloads", "api_listen", "api_https")
 SETTINGS_OFF = ("Changing settings through the API is off - check \"Allow changing settings through the "
                 "API\" in Settings -> API.")
 DOWNLOADS_OFF = ("Model downloads through the API are off - check \"Allow model downloads through the API\" "

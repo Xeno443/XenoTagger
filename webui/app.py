@@ -85,10 +85,11 @@ import gradio as gr
 
 from backends import BACKENDS
 from core import config as config_mod
-from core import tag_vocab
+from core import tag_vocab, tls
 from ui import pipeline_status, state, tab_batch, tab_debuglog, tab_models, tab_review, tab_settings, tab_single, tab_tools
 from ui.context import BuildContext
 from ui.css import ALL_CSS
+from ui.notify import notify
 from ui.operation import current_operation, operation_lock, operation_status_text
 from core import logsetup
 from ui.tab_debuglog import setup_logging
@@ -212,7 +213,9 @@ def get_status_text() -> str:
         ("Status", operation_status_text()),
     ]
     if _api_mounted:
-        segments.append(("API", "on"))
+        info = state.launch_info
+        mode = ("network" if info["listen"] else "this PC") + (", HTTPS" if info["https"] else "")
+        segments.append(("API", f"on ({mode})" + (" - network settings not used, see Settings" if info["problem"] else "")))
     return " &nbsp;·&nbsp; ".join(f"{label}: {value}" for label, value in segments)
 
 
@@ -381,15 +384,62 @@ def main() -> None:
     # With the API on, launch returns at once so its routes can join the
     # FastAPI app Gradio runs (webui/api), then blocks like a plain launch.
     api_on = cfg.api_enabled
-    fastapi_app, _, _ = demo.launch(
-        server_port=UI_PORT, footer_links=[], css=ALL_CSS, inbrowser=True,
-        head=_build_head(), prevent_thread_lock=api_on,
-    )
+    listen, https, problem = _network_plan(cfg) if api_on else (False, False, "")
+    launch = dict(server_port=UI_PORT, footer_links=[], css=ALL_CSS, inbrowser=True,
+                  head=_build_head(), prevent_thread_lock=api_on)
+    try:
+        fastapi_app, _, _ = demo.launch(**launch, **_network_kwargs(listen, https))
+    except Exception as exc:  # noqa: BLE001 - one retry with the safe defaults, else it's a real failure
+        if not (listen or https):
+            raise
+        log.exception("Starting with the network settings failed - starting on this PC only, plain HTTP")
+        problem = f"starting with them failed ({exc}) - running on this PC only, plain HTTP"
+        listen = https = False
+        try:
+            demo.close()
+        except Exception:  # noqa: BLE001 - nothing may be running yet
+            pass
+        fastapi_app, _, _ = demo.launch(**launch)
     if api_on:
         from api import server as api_server
-        api_server.mount(fastapi_app, cfg, UI_PORT)
+        api_server.mount(fastapi_app, cfg, UI_PORT, listen=listen, https=https)
         _api_mounted = True
+        state.launch_info.update(listen=listen, https=https, problem=problem,
+                                 urls=api_server.urls(UI_PORT, listen, https))
+        if problem:  # notify() logs it as a warning too
+            notify(f"API network settings not used: {problem}. See Settings -> API.", level="warning")
         demo.block_thread()
+
+
+def _network_plan(cfg) -> tuple[bool, bool, str]:
+    """(listen, https, why a saved setting can't be used this run) - the
+    checks before launch. Falls back to the safer choice: no key -> no
+    listening; a certificate that can't be used -> no HTTPS, and no
+    listening either (never the network over plain HTTP when HTTPS was
+    asked for)."""
+    listen, https, problems = cfg.api_listen, cfg.api_https, []
+    if listen and not cfg.api_key_hash:
+        listen = False
+        problems.append("listening on the network needs an API key - running on this PC only")
+    if https and (why := tls.check()):
+        https = False
+        if listen:
+            listen = False
+            problems.append(f"HTTPS can't start: {why} - running on this PC only, plain HTTP")
+        else:
+            problems.append(f"HTTPS can't start: {why} - running with plain HTTP")
+    return listen, https, "; ".join(problems)
+
+
+def _network_kwargs(listen: bool, https: bool) -> dict:
+    """Gradio launch options for them; the certificate is self-signed, so
+    Gradio's own startup check mustn't verify it."""
+    kwargs: dict = {}
+    if listen:
+        kwargs["server_name"] = "0.0.0.0"
+    if https:
+        kwargs.update(ssl_certfile=str(tls.cert_path()), ssl_keyfile=str(tls.key_path()), ssl_verify=False)
+    return kwargs
 
 
 if __name__ == "__main__":

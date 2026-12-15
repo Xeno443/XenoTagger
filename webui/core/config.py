@@ -275,19 +275,27 @@ class AppConfig:
     # Safety switch: may the API queue model downloads (models/download)?
     # Applies on Save.
     api_allow_downloads: bool = False
+    # Network access (read at app launch, app.main): api_listen = the API
+    # answers other machines too (only with a key set - without one the
+    # app stays on this PC; the web page always stays on this PC);
+    # api_https = HTTPS with the self-signed certificate (core.tls).
+    # A setting that can't be used falls back to the safer one for that
+    # run (this PC only / plain HTTP on this PC) and says why.
+    api_listen: bool = False
+    api_https: bool = False
 
 
 # Keys that don't affect a started pipeline - changing one never asks for
 # a restart (ui.pipeline_status' restart_needed).
 NOT_PIPELINE_KEYS = (
     "review_save_on_move", "debug_tab_enabled", "debug_extended_logging",
-    "api_enabled", "api_key_hash", "api_allow_settings", "api_allow_downloads",
+    "api_enabled", "api_key_hash", "api_allow_settings", "api_allow_downloads", "api_listen", "api_https",
 )
 # Settings never written to a log (core.logsetup, the API's access log)
 # or shown by the API - only whether they're set.
 SECRET_KEYS = ("api_key_hash",)
 # Keys that only take effect on the next app launch (Restart app).
-APP_RESTART_KEYS = ("debug_tab_enabled", "hydra_tag_vocab_path", "api_enabled")
+APP_RESTART_KEYS = ("debug_tab_enabled", "hydra_tag_vocab_path", "api_enabled", "api_listen", "api_https")
 
 
 # ------------------------------------------------------------------ allowed values

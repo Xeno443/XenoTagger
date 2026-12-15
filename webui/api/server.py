@@ -7,9 +7,19 @@ only them. Errors are FastAPI's usual {"detail": "..."} with a status code
 (400 bad request, 401 key, 403 origin/host, 404 not found, 409 busy or
 wrong pipeline state, 413 body too big, 429 too many requests).
 
+Network access (cfg.api_listen/api_https, decided once by app.main at
+launch - mount() gets the outcome): listening, the API answers other
+machines too, but only while a key is set (a key removed while running
+locks them out again). The web page itself stays on this PC: LocalOnlyUI,
+put in front of Gradio's app, answers other machines' requests for
+anything outside /xtapi with 403.
+
 guard() runs before every route:
   - Host must be this machine (localhost/127.0.0.1/[::1]) - a page on a
-    domain that resolves to 127.0.0.1 (DNS rebinding) gets nothing.
+    domain that resolves to 127.0.0.1 (DNS rebinding) gets nothing. Not
+    while listening: other machines use this PC's name or address (any
+    name - Tailscale and the like); the Origin check and the key still
+    apply.
   - A request carrying an Origin header must come from a page on this
     machine: browsers add Origin to cross-site requests, so a web page open
     in the browser can't send commands. Scripts send no Origin.
@@ -31,9 +41,10 @@ import time
 from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Request
+from starlette.middleware import Middleware
 
 from api.accesslog import AccessLog
-from core import apikey
+from core import apikey, tls
 from core import config as config_mod
 from ui import state
 
@@ -76,9 +87,19 @@ def _host_name(host: str) -> str:
     return host.rsplit(":", 1)[0] if host.count(":") == 1 else host
 
 
+_listening = False  # set by mount() - the API answers other machines
+
+
+def _local_clients() -> set[str]:
+    return {"127.0.0.1", "::1", *tls.local_names()[1]}
+
+
 def guard(request: Request) -> None:
-    if _host_name(request.headers.get("host", "")) not in LOCAL_HOSTS:
+    if not _listening and _host_name(request.headers.get("host", "")) not in LOCAL_HOSTS:
         raise HTTPException(403, "The API only answers requests to localhost/127.0.0.1.")
+    if _listening and not state.current_cfg.api_key_hash and request.client is not None \
+            and request.client.host not in _local_clients():
+        raise HTTPException(403, "Other machines can only use the API while a key is set (Settings -> API).")
     origin = request.headers.get("origin")
     if origin is not None and (urlsplit(origin).hostname or "").lower() not in LOCAL_HOSTS - {"[::1]"}:
         log.warning("API: refused a request from the web page origin %s", origin)
@@ -108,7 +129,52 @@ def build() -> FastAPI:
     return AccessLog(sub, PREFIX)  # every call logged (api.accesslog)
 
 
-def mount(app: FastAPI, cfg: config_mod.AppConfig, port: int) -> None:
+class LocalOnlyUI:
+    """ASGI middleware for Gradio's whole app while listening: other
+    machines get the API ("/xtapi") and nothing else - the web page has
+    no login, so it stays on this PC."""
+
+    def __init__(self, app):
+        self.app = app
+        self.local = _local_clients()
+
+    async def __call__(self, scope, receive, send):
+        client = (scope.get("client") or ("",))[0]
+        if scope["type"] in ("http", "websocket") and client not in self.local \
+                and not scope.get("path", "").startswith(PREFIX):
+            if scope["type"] == "websocket":
+                await send({"type": "websocket.close", "code": 1008})
+                return
+            body = ("The XenoTagger web page is only available on the PC it runs on. "
+                    f"Other machines can use the API: {PREFIX}/v1/...").encode()
+            await send({"type": "http.response.start", "status": 403,
+                        "headers": [(b"content-type", b"text/plain; charset=utf-8")]})
+            await send({"type": "http.response.body", "body": body})
+            return
+        await self.app(scope, receive, send)
+
+
+def urls(port: int, listen: bool, https: bool) -> list[str]:
+    """The addresses the API answers at, this PC's first."""
+    scheme = "https" if https else "http"
+    hosts = ["127.0.0.1"]
+    if listen:
+        names, ips = tls.local_names()
+        hosts += [h for h in names[1:] + ips if h not in hosts]
+    return [f"{scheme}://{h}:{port}{PREFIX}/v1" for h in hosts]
+
+
+def mount(app: FastAPI, cfg: config_mod.AppConfig, port: int, listen: bool = False, https: bool = False) -> None:
+    global _listening
+    _listening = listen
     app.mount(PREFIX, build())
-    log.info("API enabled: http://127.0.0.1:%d%s/v1 (reference: http://127.0.0.1:%d%s/docs)%s",
-             port, PREFIX, port, PREFIX, ", key required" if cfg.api_key_hash else "")
+    if listen:
+        # Starlette refuses add_middleware once serving - put it in front
+        # and rebuild the stack (as Forge does for its own middleware).
+        app.user_middleware.insert(0, Middleware(LocalOnlyUI))
+        if app.middleware_stack is not None:
+            app.middleware_stack = app.build_middleware_stack()
+    where = urls(port, listen, https)
+    log.info("API enabled: %s (reference: %s)%s%s", where[0], where[0][:-3] + "/docs",
+             ", key required" if cfg.api_key_hash else "",
+             f", listening on the network: {', '.join(where[1:])}" if listen else "")

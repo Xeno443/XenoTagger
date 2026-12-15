@@ -22,3 +22,9 @@ current_cfg: AppConfig = config_mod.load()
 # itself or the other while already holding it, so there's no reentrancy
 # need.
 config_lock = threading.Lock()
+
+# How app.main launched this run (the API's network settings apply only
+# at launch): whether the API listens on the network, whether it's HTTPS,
+# the addresses to reach it at, and why a saved network setting couldn't
+# be used this run ("" = all as saved). Settings -> API shows it.
+launch_info: dict = {"listen": False, "https": False, "urls": [], "problem": ""}
