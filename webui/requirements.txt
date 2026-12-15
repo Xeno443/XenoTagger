@@ -1,4 +1,6 @@
-gradio
+# Pinned to the tested minor version (patch releases only): the UI relies on
+# this Gradio's frontend behavior. Raise it deliberately, after a test pass.
+gradio~=6.26.0
 Pillow
 pandas
 requests

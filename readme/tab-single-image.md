@@ -41,7 +41,7 @@ interrupted it, whatever was made is still shown and can be saved.
 
 ## Trigger word, tags, pieces and preview
 
-![Trigger word, piece boxes and preview](images/single-boxes.png)
+![Trigger word, tags, piece boxes and preview](images/single-boxes.png)
 
 - **Trigger word** - put in front of every line of the caption file
   (if the trigger word is switched on in Settings – Pipeline's Output).
