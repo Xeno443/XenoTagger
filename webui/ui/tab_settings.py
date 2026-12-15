@@ -18,6 +18,10 @@ provides:
     back) the old ones. A handle's load_outputs, if set, replaces
     save_inputs as the target (Pipeline adds its re-render triggers).
 and optionally:
+  - for a backend's page with an Install button: install_start(choice)
+    -> (started, message), install_status() -> dict (installed, running,
+    last, choices, ...), optionally install_abort() - the API's
+    backends/{id}/install uses the same worker as the button
   - a handle's after_save = (fn, outputs): run after every Save (also
     the one before Pipeline's Start/Restart), e.g. to empty a field that
     only means something once (Settings -> API's new key)

@@ -28,7 +28,11 @@ running app answers HTTP requests with JSON.
 4. Optional: **Allow model downloads through the API**. Off (the
    default), the API can list the models but not download any. Applies
    on Save.
-5. **Save settings**, then **Restart app**.
+5. Optional: **Allow installing/removing software components through
+   the API**. Off (the default), the API can see what's installed but
+   can't install or reinstall llama.cpp, Hydra's or Furrence2's packages.
+   Applies on Save.
+6. **Save settings**, then **Restart app**.
 
 The status bar then shows `API: on (this PC)`. The API lives on the
 app's own address, under `/xtapi/v1/`:
@@ -65,6 +69,22 @@ In the **Network** part of Settings – API. Both need **Restart app**.
   `requests`: `verify=False`, curl: `-k`, PowerShell:
   `-SkipCertificateCheck`) or compare the fingerprint. A new certificate
   needs Restart app.
+
+**If other machines can't connect** although Settings – API says "on the
+network": it's usually the Windows firewall. Windows doesn't always ask
+when the app starts listening, and then quietly blocks the port.
+
+1. Check that the app listens: in a command prompt, `netstat -an |
+   findstr 7901` should show `0.0.0.0:7901 ... LISTENING`.
+2. Check that Windows sees your network as **Private** (Settings –
+   Network & internet – your connection). On a **Public** network the
+   rule below doesn't apply.
+3. Look for an old **Block** rule for `python.exe` in "Windows Defender
+   Firewall with Advanced Security" – Inbound Rules, and delete it.
+4. Allow the port for private networks - in a command prompt started
+   with "Run as administrator":
+
+       netsh advfirewall firewall add rule name="XenoTagger 7901" dir=in action=allow protocol=TCP localport=7901 profile=private
 
 If something doesn't work - no key, no or a broken certificate, the app
 can't start with them - XenoTagger starts anyway, on this PC only, and
@@ -142,6 +162,15 @@ Start, stop and restart are refused while a job runs.
 | `POST /models/active` | **Set as active** - only with **Allow changing settings through the API** on. Body: `backend`, `key` (a row's key), optional `values` (the options, in order; left out: their defaults). |
 | `POST /models/download` | **Download**: queues what the row still needs. Only with **Allow model downloads through the API** on. |
 | `GET /downloads` | The download in progress (bytes so far) and what's queued. |
+| `GET /backends` | Per backend: whether its software is installed, an install in progress (llama: bytes so far) or the last one's result, and what still stops it from running (`setup_problem` - e.g. a model to download). |
+| `POST /backends/{id}/install` | The backend's **Install** button on its Settings page, in the background (answers `202`; progress: `GET /backends`): `llama` installs or reinstalls llama.cpp (body `{"choice": "cuda-12"}` picks the build, left out: the installed one; not while llama-server runs), `hydra` and `furrence2` their Python packages (several GB with torch; Hydra only when they're missing). Models are downloads (`models/download`). Only with **Allow installing/removing software components through the API** on; refused while a job runs. |
+| `POST /backends/llama/install/abort` | **Abort install** (llama.cpp only). |
+
+A fresh install can go from nothing to a running pipeline through the
+API: `POST /backends/{id}/install` for each backend you use, the models
+with `models/download` (and `models/active` for llama), then
+`pipeline/start` - `GET /status`' `saved_plan` lists what's still
+missing.
 
 ### Review
 

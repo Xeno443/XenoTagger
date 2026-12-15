@@ -35,6 +35,7 @@ from __future__ import annotations
 import base64
 import binascii
 import dataclasses
+import importlib
 import logging
 from dataclasses import asdict, replace
 from pathlib import Path
@@ -248,7 +249,8 @@ def interrupt():
 # ------------------------------------------------------------------ settings
 
 # The API's own settings (Settings -> API) - never changed through the API.
-API_KEYS = ("api_enabled", "api_key_hash", "api_allow_settings", "api_allow_downloads", "api_listen", "api_https")
+API_KEYS = ("api_enabled", "api_key_hash", "api_allow_settings", "api_allow_downloads", "api_allow_install",
+            "api_listen", "api_https")
 SETTINGS_OFF = ("Changing settings through the API is off - check \"Allow changing settings through the "
                 "API\" in Settings -> API.")
 DOWNLOADS_OFF = ("Model downloads through the API are off - check \"Allow model downloads through the API\" "
@@ -448,6 +450,83 @@ def models_download(req: ModelRequest):
 @router.get("/downloads")
 def downloads_get():
     return download_snapshot()
+
+
+# ------------------------------------------------------------------ backends (software components)
+
+INSTALL_OFF = ("Installing or removing software components through the API is off - check \"Allow "
+               "installing/removing software components through the API\" in Settings -> API.")
+
+
+def _settings_ui(b):
+    """The backend's Settings page module - it holds the install worker the
+    Install button uses (install_start/install_status, optional
+    install_abort; see backends/llama/settings_ui)."""
+    return importlib.import_module(b.settings_ui_module) if b.settings_ui_module else None
+
+
+@router.get("/backends")
+def backends_get():
+    """Every backend: whether its software is installed, a running or the
+    last install, what's still missing before it can run (setup_problem -
+    a model to download, ...), and the choices an install takes (llama:
+    the llama.cpp build)."""
+    cfg = state.current_cfg
+    out = {}
+    for b in BACKENDS:
+        mod = _settings_ui(b)
+        install = mod.install_status() if mod and hasattr(mod, "install_status") else None
+        out[b.id] = {"label": b.label, "role": b.role, "setup_problem": b.setup_problem(cfg) or "",
+                     "install": install}
+    return out
+
+
+class InstallRequest(BaseModel):
+    choice: Optional[str] = Field(None, description="llama: the llama.cpp build (GET /v1/backends' choices); "
+                                                    "left out: the installed one, else the default.")
+
+
+def _installable(backend_id: str):
+    if not state.current_cfg.api_allow_install:
+        raise HTTPException(403, INSTALL_OFF)
+    b = _backend(backend_id)
+    mod = _settings_ui(b)
+    if mod is None or not hasattr(mod, "install_start"):
+        raise HTTPException(404, f"{b.label} has nothing to install.")
+    return b, mod
+
+
+@router.post("/backends/{backend_id}/install", status_code=202)
+def backend_install(backend_id: str, req: Optional[InstallRequest] = None):
+    """The backend's Install button (Settings -> <backend>): llama.cpp
+    (also a reinstall, e.g. another build, like "Reinstall llama.cpp"; not
+    while llama-server runs), or Hydra's (only when missing, as on its
+    page)/Furrence2's (reinstall allowed) Python packages - several GB
+    with torch. Runs in
+    the background - progress and result: GET /v1/backends. Models are
+    downloads (models/download). Only with "Allow installing/removing
+    software components through the API" on; refused while a job runs."""
+    b, mod = _installable(backend_id)
+    _not_busy()
+    choice = req.choice if req else None
+    started, message = mod.install_start(choice)
+    if not started:
+        raise HTTPException(409, message)
+    log.info("API: install of %s started (%s)", b.label, choice or "default")
+    return {"message": message, "install": mod.install_status()}
+
+
+@router.post("/backends/{backend_id}/install/abort")
+def backend_install_abort(backend_id: str):
+    """Abort Install (llama.cpp only - the Python package installs can't be
+    stopped halfway)."""
+    b, mod = _installable(backend_id)
+    if not hasattr(mod, "install_abort"):
+        raise HTTPException(400, f"{b.label}'s install can't be aborted.")
+    ok, message = mod.install_abort()
+    if not ok:
+        raise HTTPException(409, message)
+    return {"message": message}
 
 
 # ------------------------------------------------------------------ review

@@ -104,7 +104,7 @@ def _install_worker(backend_id: str) -> None:
         message = f"Install failed: {exc}"
         level = "error"
     with _install_lock:
-        _install_state.update(phase="idle", bytes_done=0, bytes_total=0)
+        _install_state.update(phase="idle", bytes_done=0, bytes_total=0, last=message)
         _install_announce = (message, level)
         _install_thread = None
 
@@ -140,6 +140,42 @@ def abort_background() -> None:
     global _install_abort_requested
     with _install_lock:
         _install_abort_requested = True
+
+
+def install_start(choice: Optional[str] = None) -> tuple[bool, str]:
+    """The install contract the API uses (api.routes, backends/{id}/install):
+    (started, message). choice: a llama.cpp build from install_status()'s
+    choices; None = the installed one, else the default. Same checks and
+    the same worker as the Install button, so the page shows its progress."""
+    backend_id = choice or _llama_backend_dropdown_default()
+    if backend_id not in LLAMA_BACKENDS:
+        return False, f"Unknown llama.cpp build \"{backend_id}\" ({', '.join(LLAMA_BACKENDS)})."
+    with _install_lock:
+        busy = _install_thread is not None and _install_thread.is_alive()
+    message = _llama_install_start_ui(backend_id)
+    return not busy and message.startswith("Installing"), message
+
+
+def install_abort() -> tuple[bool, str]:
+    message = _llama_install_abort_ui()
+    return message.startswith("Aborting"), message
+
+
+def install_status() -> dict:
+    """installed (and what), whether an install runs and how far, the last
+    install's result, the builds to choose from."""
+    with _install_lock:
+        phase = _install_state["phase"]
+        done, total, last = _install_state["bytes_done"], _install_state["bytes_total"], _install_state.get("last", "")
+    info = llama_installed_info()
+    return {
+        "installed": info is not None,
+        "installed_text": _llama_installed_text(),
+        "running": phase in ("planning", "downloading", "extracting"),
+        "phase": phase, "bytes_done": done, "bytes_total": total, "last": last,
+        "choices": list(LLAMA_BACKENDS), "default_choice": _llama_backend_dropdown_default(),
+        "abortable": True,
+    }
 
 
 def _llama_install_abort_ui() -> str:

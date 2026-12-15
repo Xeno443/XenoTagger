@@ -275,6 +275,9 @@ class AppConfig:
     # Safety switch: may the API queue model downloads (models/download)?
     # Applies on Save.
     api_allow_downloads: bool = False
+    # Safety switch: may the API install a backend (backends/{id}/install:
+    # llama.cpp, Hydra's/Furrence2's Python packages)? Applies on Save.
+    api_allow_install: bool = False
     # Network access (read at app launch, app.main): api_listen = the API
     # answers other machines too (only with a key set - without one the
     # app stays on this PC; the web page always stays on this PC);
@@ -289,7 +292,7 @@ class AppConfig:
 # a restart (ui.pipeline_status' restart_needed).
 NOT_PIPELINE_KEYS = (
     "review_save_on_move", "debug_tab_enabled", "debug_extended_logging",
-    "api_enabled", "api_key_hash", "api_allow_settings", "api_allow_downloads", "api_listen", "api_https",
+    "api_enabled", "api_key_hash", "api_allow_settings", "api_allow_downloads", "api_allow_install", "api_listen", "api_https",
 )
 # Settings never written to a log (core.logsetup, the API's access log)
 # or shown by the API - only whether they're set.

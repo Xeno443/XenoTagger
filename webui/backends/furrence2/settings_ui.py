@@ -32,6 +32,7 @@ log = logging.getLogger(__name__)
 _install_lock = threading.Lock()
 _install_thread: Optional[threading.Thread] = None
 _install_announce: Optional[tuple[str, str]] = None  # (message, level), popped by the next tick
+_install_last = [""]  # the last install's result, kept (install_status)
 
 
 def collect_settings(furrence2_length_min, furrence2_length_max) -> dict:
@@ -66,6 +67,7 @@ def _install_worker() -> None:
         announce = (f"Install failed: {exc}", "error")
     with _install_lock:
         _install_announce = announce
+        _install_last[0] = announce[0]
         _install_thread = None
 
 
@@ -77,6 +79,23 @@ def _install_start_ui() -> str:
         _install_thread = threading.Thread(target=_install_worker, daemon=True)
         _install_thread.start()
     return "Installing Furrence2 dependencies (torch if missing, then transformers 4.46 into furrence2/lib)..."
+
+
+def install_start(choice: Optional[str] = None) -> tuple[bool, str]:
+    """The install contract the API uses (see backends/llama/settings_ui's):
+    (started, message) - the Install button's worker. The model itself is a
+    download (Models)."""
+    with _install_lock:
+        busy = _install_thread is not None
+    message = _install_start_ui()
+    return not busy, message
+
+
+def install_status() -> dict:
+    with _install_lock:
+        running, last = _install_thread is not None, _install_last[0]
+    return {"installed": worker_client.status().deps_installed, "installed_text": _status_text(),
+            "running": running, "last": last, "choices": [], "abortable": False}
 
 
 def _status_ui():

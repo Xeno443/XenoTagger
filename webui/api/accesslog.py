@@ -34,7 +34,7 @@ from core.config import SECRET_KEYS
 log = logging.getLogger("app.api")
 
 RATE_LOG_SECONDS = 10.0
-POLLED = ("/v1/status", "/v1/batch", "/v1/downloads")  # GETs scripts call in a loop
+POLLED = ("/v1/status", "/v1/batch", "/v1/downloads", "/v1/backends")  # GETs scripts call in a loop
 _SECRET_KEYS = set(SECRET_KEYS) | {"api_key"}  # api_key: a key sent in a body by mistake
 _IMAGE_KEYS = {"image_base64"}
 
@@ -160,6 +160,9 @@ _SUMMARIES: dict[tuple[str, str], Callable[[Any], str]] = {
     ("POST", "/v1/models/active"): lambda d: d.get("message", ""),
     ("POST", "/v1/models/download"): lambda d: d.get("message", ""),
     ("GET", "/v1/downloads"): _downloads,
+    ("GET", "/v1/backends"): lambda d: ", ".join(
+        f"{k}: {'installing' if (v.get('install') or {}).get('running') else ('installed' if (v.get('install') or {}).get('installed') else 'not installed' if v.get('install') else '-')}"
+        for k, v in d.items()),
     ("GET", "/v1/review/scan"): _review_scan,
     ("GET", "/v1/review/image"): lambda d: f"{d.get('kind')}, {d.get('status')}",
     ("POST", "/v1/review/image"): lambda d: d.get("message", ""),
@@ -174,6 +177,8 @@ def short_result(method: str, path: str, status: int, data: Any) -> str:
     if status >= 400:
         return _detail(data)
     fn = _SUMMARIES.get((method, path)) or (_tools if path.startswith("/v1/tools/") and method == "POST" else None)
+    if fn is None and method == "POST" and path.startswith("/v1/backends/"):
+        fn = lambda d: d.get("message", "")  # noqa: E731
     if fn is None:
         return ""
     try:

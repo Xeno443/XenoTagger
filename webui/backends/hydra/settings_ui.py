@@ -41,6 +41,7 @@ _hydra_install_running = False
 # One-shot (message, level) popped by the next _hydra_install_status_ui
 # tick, so a stale completion message doesn't keep re-announcing itself.
 _hydra_install_announce: Optional[tuple[str, str]] = None
+_hydra_install_last = [""]  # the last install's result, kept (install_status) - the announce is popped
 
 
 _DEVICE_LABELS = {"cuda": "CUDA", "cpu": "CPU"}
@@ -104,6 +105,7 @@ def _hydra_install_worker() -> None:
     with _hydra_install_lock:
         _hydra_install_running = False
         _hydra_install_announce = (message, level)
+        _hydra_install_last[0] = message
         _hydra_install_thread = None
 
 
@@ -116,6 +118,26 @@ def _hydra_install_start_ui() -> str:
         _hydra_install_thread = threading.Thread(target=_hydra_install_worker, daemon=True)
         _hydra_install_thread.start()
     return "Installing Hydra dependencies (torch + friends - this downloads several GB)..."
+
+
+def install_start(choice: Optional[str] = None) -> tuple[bool, str]:
+    """The install contract the API uses (see backends/llama/settings_ui's):
+    (started, message) - the Install button's worker. Hydra's model weight
+    is a download (Models), not part of this."""
+    if hydra_classifier.status().deps_installed:  # the page's Install button is disabled then too
+        return False, "Hydra's dependencies are already installed."
+    with _hydra_install_lock:
+        busy = _hydra_install_thread is not None and _hydra_install_thread.is_alive()
+    message = _hydra_install_start_ui()
+    return not busy, message
+
+
+def install_status() -> dict:
+    with _hydra_install_lock:
+        running, last = _hydra_install_running, _hydra_install_last[0]
+    deps = hydra_classifier.status().deps_installed
+    return {"installed": deps, "installed_text": _hydra_status_text(), "running": running, "last": last,
+            "choices": [], "abortable": False}
 
 
 def _hydra_install_status_ui():

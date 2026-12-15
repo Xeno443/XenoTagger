@@ -2,8 +2,9 @@
 settings - Listen on the network, Use HTTPS, Make certificate (core.tls) -
 all read at app launch (Restart app applies them; the page shows how this
 run actually serves the API, ui.state.launch_info), the optional key and
-the two safety switches "Allow changing settings" and "Allow model
-downloads" (those three apply on Save). Never gated: nothing here touches a
+the two safety switches "Allow changing settings", "Allow model
+downloads" and "Allow installing/removing software components" (those
+four apply on Save). Never gated: nothing here touches a
 running job.
 
 The key is stored only as a hash (core.apikey, cfg.api_key_hash), so it
@@ -65,10 +66,10 @@ def make_certificate_ui() -> str:
 
 
 def collect_settings(api_enabled, new_key, remove_key, api_allow_settings, api_allow_downloads,
-                     api_listen, api_https) -> dict:
+                     api_allow_install, api_listen, api_https) -> dict:
     updates = dict(api_enabled=bool(api_enabled), api_allow_settings=bool(api_allow_settings),
-                   api_allow_downloads=bool(api_allow_downloads), api_listen=bool(api_listen),
-                   api_https=bool(api_https))
+                   api_allow_downloads=bool(api_allow_downloads), api_allow_install=bool(api_allow_install),
+                   api_listen=bool(api_listen), api_https=bool(api_https))
     new_key = (new_key or "").strip()
     current = state.current_cfg.api_key_hash
     if remove_key:  # wins over the box
@@ -87,7 +88,7 @@ def after_save() -> tuple:
 
 def load_values(cfg) -> tuple:
     return (cfg.api_enabled, "", False, cfg.api_allow_settings, cfg.api_allow_downloads,
-            cfg.api_listen, cfg.api_https)
+            cfg.api_allow_install, cfg.api_listen, cfg.api_https)
 
 
 def build(ctx: BuildContext):
@@ -118,6 +119,12 @@ def build(ctx: BuildContext):
                 label="Allow model downloads through the API",
                 info="Off: the API can list the models but not download any. Applies on Save.",
                 value=cfg.api_allow_downloads,
+            )
+            api_allow_install = gr.Checkbox(
+                label="Allow installing/removing software components through the API",
+                info="Off: the API can see what's installed but can't install or reinstall llama.cpp, "
+                     "Hydra's or Furrence2's packages (like their Install buttons). Applies on Save.",
+                value=cfg.api_allow_install,
             )
 
         gr.Markdown("### Network")
@@ -153,7 +160,7 @@ def build(ctx: BuildContext):
         tab_label="API",
         tab_id="api-settings",
         gated=False,
-        save_inputs=[api_enabled, new_key, remove_key, api_allow_settings, api_allow_downloads, api_listen,
-                     api_https],
+        save_inputs=[api_enabled, new_key, remove_key, api_allow_settings, api_allow_downloads,
+                     api_allow_install, api_listen, api_https],
         after_save=(after_save, [new_key, remove_key, status]),
     )
