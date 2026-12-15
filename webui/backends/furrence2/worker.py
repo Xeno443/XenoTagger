@@ -113,7 +113,10 @@ def main():
             tags = [tuple(t) for t in req.get("tags", [])]
             n_prompt_tags = sum(1 for _, cat in tags if cat in PROMPT_CATEGORIES)
             length = max(req.get("length_min", 150), min(req.get("length_max", 200), 60 + 2 * n_prompt_tags))
-            kept = list(tags)
+            # Every tag costs at least one token, so no more than the budget
+            # can ever fit - cut there first, or the trim loop below (one
+            # tag per round, re-tokenizing each time) hangs on a huge list.
+            kept = [t for t in tags if t[1] in PROMPT_CATEGORIES][:PROMPT_TOKEN_BUDGET]
             if "prompt" in req:
                 prompt = req["prompt"]
             else:

@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -39,6 +40,11 @@ SUFFIX = ".xtag.json"
 class XtagError(Exception):
     """A caption json that can't be used (broken, from a newer version) -
     the message is user-facing."""
+
+
+class XtagNewer(XtagError):
+    """A json from a newer XenoTagger - not broken, just not ours to read
+    (Tools' "Delete unreadable jsons" keeps these)."""
 
 
 @dataclass
@@ -73,7 +79,7 @@ def read_path(path: Path) -> Optional[CaptionDoc]:
     if not path.is_file():
         return None
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw = json.loads(path.read_text(encoding="utf-8-sig"))  # -sig: a hand edit saved with a BOM
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise XtagError(f"can't read {path.name}: {exc}") from exc
 
@@ -83,7 +89,7 @@ def read_path(path: Path) -> Optional[CaptionDoc]:
     if not isinstance(version, int) or version < 1:
         raise XtagError(f"{path.name} has no valid version.")
     if version > VERSION:
-        raise XtagError(f"{path.name} is from a newer XenoTagger (version {version}).")
+        raise XtagNewer(f"{path.name} is from a newer XenoTagger (version {version}).")
     trigger = raw.get("trigger")
     pieces = raw.get("pieces", {})
     issue = raw.get("issue", "")
@@ -98,14 +104,34 @@ def read_path(path: Path) -> Optional[CaptionDoc]:
     return CaptionDoc(trigger=trigger, pieces=pieces, issue=issue)
 
 
+REPLACE_TRIES = 10  # Windows refuses os.replace while another writer/reader has the file open
+REPLACE_WAIT = 0.05
+
+
 def write(image_path: Path, doc: CaptionDoc) -> None:
-    """Atomic: a crash mid-write leaves the old json, never half a file."""
+    """Atomic: a crash mid-write leaves the old json, never half a file.
+    Each write has its own temp file (two writers at once - a Batch and a
+    Review save - don't clobber each other's), and a replace Windows
+    refuses for a moment (the file open elsewhere) is retried. Raises
+    OSError when it can't (read-only file); the temp file is removed."""
     path = doc_path(image_path)
     data: dict = {"version": VERSION}
     if doc.trigger is not None:
         data["trigger"] = doc.trigger
     data["pieces"] = doc.pieces
     data["issue"] = doc.issue
-    tmp = path.with_name(f"{path.name}.tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    fd, tmp_name = tempfile.mkstemp(prefix=f"{path.name}.", suffix=".tmp", dir=path.parent)
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+        for attempt in range(REPLACE_TRIES):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if attempt == REPLACE_TRIES - 1:
+                    raise
+                time.sleep(REPLACE_WAIT)
+    finally:
+        tmp.unlink(missing_ok=True)

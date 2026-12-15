@@ -411,6 +411,11 @@ def timing_summary(result: ImageResult) -> str:
     return f"{sum(result.seconds.values()):.1f}s: " + ", ".join(parts)
 
 
+def unexpected(exc: BaseException) -> str:
+    """An error no backend expected, as an image's error text."""
+    return f"unexpected error ({type(exc).__name__}): {exc}"
+
+
 def caption_pieces(
     plan: Plan,
     image: ImageInput,
@@ -423,8 +428,9 @@ def caption_pieces(
     when there are none (the tagger failed, or - with no tagger running -
     `existing` has no tag piece). should_stop is checked between
     steps and passed into caption() (llama stops mid-caption); stopping
-    sets interrupted and skips the remaining steps. Never raises
-    BackendError."""
+    sets interrupted and skips the remaining steps. Never raises for a
+    failing step - an unexpected error (not a BackendError) is recorded
+    like a BackendError, with its traceback in the log."""
     cfg = plan.cfg
     result = ImageResult(pieces=dict(existing or {}))
     name = "upload" if isinstance(image, bytes) else Path(image).name
@@ -453,6 +459,10 @@ def caption_pieces(
             except BackendError as exc:
                 log.warning("%s: %s failed: %s", name, step.label, exc)
                 result.errors.append(f"{step.label}: {exc}")
+            except Exception as exc:  # noqa: BLE001 - one bad image (a decompression bomb, a truncated
+                # file, ...) fails its step, never the whole batch
+                log.exception("%s: %s failed unexpectedly", name, step.label)
+                result.errors.append(f"{step.label}: {unexpected(exc)}")
             result.seconds[step.piece] = time.monotonic() - start
     elif plan.tags_from_json:
         names = text_to_tags(result.pieces.get(plan.tag_backend.id, ""))
@@ -483,6 +493,11 @@ def caption_pieces(
         except BackendError as exc:
             log.warning("%s: %s failed: %s", name, step.label, exc)
             result.errors.append(f"{step.label}: {exc}")
+            result.seconds[step.piece] = time.monotonic() - start
+            continue
+        except Exception as exc:  # noqa: BLE001 - see the tagger step
+            log.exception("%s: %s failed unexpectedly", name, step.label)
+            result.errors.append(f"{step.label}: {unexpected(exc)}")
             result.seconds[step.piece] = time.monotonic() - start
             continue
         result.seconds[step.piece] = time.monotonic() - start
@@ -604,6 +619,18 @@ def caption_path(image_path: Path) -> Path:
 EMPTY_RESULT = "Empty result"  # shown when the Output settings make nothing from the pieces
 
 
+def read_caption(txt_path: Path) -> str:
+    """A .txt caption's text: UTF-8 (with or without a BOM - what we
+    write), else cp1252 - older Windows tools save captions that way, and
+    showing them garbled beats showing nothing. Raises OSError."""
+    data = txt_path.read_bytes()
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        log.debug("%s isn't UTF-8 - read as cp1252", txt_path.name)
+        return data.decode("cp1252", errors="replace")
+
+
 def write_caption(txt_path: Path, text: str) -> None:
     """wolf.txt is exactly what the Output settings make from the json -
     nothing (e.g. only tags, and Tags "none") means no wolf.txt: never an
@@ -666,7 +693,12 @@ def process_file(
     A step failing keeps the pieces that worked and writes the json with
     its issue, but no <stem>.txt - the next "missing" run makes only what
     failed. Interrupted: "missing" keeps the pieces made so far; "redo"
-    writes nothing, so the image stays as it was."""
+    writes nothing, so the image stays as it was.
+
+    The json is read again right before writing and only this run's
+    changes go in (save() below) - Review edits made while the image was
+    being captioned survive. A file that can't be written (read-only,
+    locked) fails the image ("failed"), it never raises."""
     if mode not in MODES:
         raise ValueError(f"unknown mode {mode!r}")
     cfg = plan.cfg
@@ -699,34 +731,53 @@ def process_file(
           and txt_path.exists()):
         log.debug("%s: skipped - already captioned", image_path.name)
         return FileResult("skipped", ImageResult(reuse), reason="already captioned")
-    if doc.trigger != trigger:
+    trigger_changed = doc.trigger != trigger
+    if trigger_changed:
         log.debug("%s: trigger %r -> %r", image_path.name, doc.trigger, trigger)
-        doc.trigger = trigger
 
     result = caption_pieces(plan, image_path, reuse, should_stop, on_stage)
-    for piece in result.new:
-        doc.pieces[piece] = piece_data(plan, result, piece)  # a redone piece keeps its place in the json
-    if mode == "redo":  # a plan piece that failed this time is gone, not left stale
-        for piece in plan.piece_ids:
-            if piece not in result.new:
-                doc.pieces.pop(piece, None)
+    made = {piece: piece_data(plan, result, piece) for piece in result.new}
+    # redo: a plan piece that failed this time is gone, not left stale
+    dropped = [p for p in plan.piece_ids if p not in result.new] if mode == "redo" else []
 
-    if result.errors:
-        doc.issue = "\n".join(result.errors)
-        xtag.write(image_path, doc)
-        log.warning("Not writing %s: %s", txt_path.name, "; ".join(result.errors))
+    def save(issue: Optional[str]) -> xtag.CaptionDoc:
+        """This run's changes applied to the json as it is NOW, not as it
+        was read above: a Review save while the image was being captioned
+        (minutes with a slow model) keeps its edits - only the pieces made
+        here (and the trigger, if this run changes it) replace them."""
+        current = xtag.read(image_path) or xtag.CaptionDoc()
+        if trigger_changed:
+            current.trigger = trigger
+        for piece, data in made.items():
+            current.pieces[piece] = data  # a redone piece keeps its place in the json
+        for piece in dropped:
+            current.pieces.pop(piece, None)
+        if issue is not None:
+            current.issue = issue
+        xtag.write(image_path, current)
+        return current
+
+    try:
+        if result.errors:
+            save("\n".join(result.errors))
+            log.warning("Not writing %s: %s", txt_path.name, "; ".join(result.errors))
+            return FileResult("failed", result)
+        if result.interrupted:
+            if mode == "missing" and result.new:
+                save(None)
+            log.debug("%s: interrupted - json %s", image_path.name,
+                      "written with the pieces made so far" if mode == "missing" and result.new else "left as it was")
+            return FileResult("interrupted", result)
+
+        doc = save("")
+        text = render_doc(cfg, plan.registry, doc.texts(), doc.trigger)
+        write_caption(txt_path, text)
+    except (OSError, xtag.XtagError) as exc:
+        # A read-only or locked file, a json broken meanwhile: this image
+        # fails, the batch goes on.
+        log.warning("%s: couldn't write the caption files: %s", image_path.name, exc)
+        result.errors.append(f"couldn't write the caption files: {exc}")
         return FileResult("failed", result)
-    if result.interrupted:
-        if mode == "missing" and result.new:
-            xtag.write(image_path, doc)
-        log.debug("%s: interrupted - json %s", image_path.name,
-                  "written with the pieces made so far" if mode == "missing" and result.new else "left as it was")
-        return FileResult("interrupted", result)
-
-    doc.issue = ""
-    xtag.write(image_path, doc)
-    text = render_doc(cfg, plan.registry, doc.texts(), doc.trigger)
-    write_caption(txt_path, text)
     # The callers (Batch, Review's Recaption) log the result at INFO.
     log.debug("%s: %s (%s)", image_path.name, f"wrote {txt_path.name}" if text else f"{EMPTY_RESULT} - no {txt_path.name}",
               ", ".join(result.new) or "re-rendered")

@@ -35,7 +35,9 @@ from . import xtag
 from .backend import Backend
 from .batch import find_images, name_conflicts
 from .config import AppConfig
-from .pipeline import caption_path, piece_order, render, render_doc, tags_to_text, text_to_tags, write_caption
+from .pipeline import (
+    caption_path, piece_order, read_caption, render, render_doc, tags_to_text, text_to_tags, write_caption,
+)
 
 log = logging.getLogger(__name__)
 
@@ -55,6 +57,8 @@ UP_TO_DATE = "already up to date"
 NOTHING_TO_REMOVE = "without those pieces"
 NO_PIECES = "with a caption json without pieces"
 EMPTY_RENDER = "whose .txt would be empty with the Output settings"
+READABLE = "can be read"
+NEWER = "from a newer XenoTagger (kept - not broken)"
 
 
 @dataclass
@@ -210,7 +214,7 @@ def import_captions(folder: Path, cfg: AppConfig, backends: Iterable[Backend], f
         txt = caption_path(image)
         if not txt.is_file():
             return "skip", NO_TXT
-        text = txt.read_text(encoding="utf-8")
+        text = read_caption(txt)
         if doc is not None:
             if tagger in doc.pieces and not overwrite:
                 return "skip", HAS_TAGS
@@ -265,7 +269,7 @@ def rerender(folder: Path, cfg: AppConfig, backends: Iterable[Backend],
         txt = caption_path(image)
         if not text:
             return "skip", EMPTY_RENDER
-        if not trigger_changed and txt.is_file() and txt.read_text(encoding="utf-8") == text:
+        if not trigger_changed and txt.is_file() and read_caption(txt) == text:
             return "skip", UP_TO_DATE
         if apply:
             if trigger_changed:
@@ -354,7 +358,9 @@ def delete_broken(folder: Path, apply: bool) -> ToolResult:
     def one(path: Path, apply: bool) -> Outcome:
         try:
             xtag.read_path(path)
-            return "skip", "can be read"
+            return "skip", READABLE
+        except xtag.XtagNewer:
+            return "skip", NEWER  # not broken - a newer XenoTagger reads it fine
         except xtag.XtagError:
             pass
         if apply:
@@ -363,7 +369,7 @@ def delete_broken(folder: Path, apply: bool) -> ToolResult:
         return "change", None
 
     result = _walk(_jsons(folder), one, apply)
-    result.skipped.clear()  # the readable ones aren't worth a line
+    result.skipped.pop(READABLE, None)  # the readable ones aren't worth a line
     return result
 
 

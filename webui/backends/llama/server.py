@@ -40,6 +40,7 @@ import subprocess
 import time
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlparse
 
 import requests
 
@@ -61,9 +62,17 @@ class ServerError(RuntimeError):
     pass
 
 
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
+# A server on this PC accepts at once; a closed local port on Windows only
+# fails after the whole timeout (it retries the refused connection) - the
+# status bar and every Settings save asked this while llama was stopped.
+LOCAL_CONNECT_TIMEOUT = 0.25
+
+
 def is_healthy(base_url: str, timeout: float = 1.5) -> bool:
+    connect = LOCAL_CONNECT_TIMEOUT if urlparse(base_url).hostname in LOCAL_HOSTS else timeout
     try:
-        resp = requests.get(f"{base_url}/health", timeout=timeout)
+        resp = requests.get(f"{base_url}/health", timeout=(connect, timeout))
         return resp.status_code == 200
     except requests.RequestException:
         return False
