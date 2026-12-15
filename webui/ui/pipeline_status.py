@@ -6,7 +6,8 @@ started backend stops unexpectedly.
 refresh() does the real checks (llama's is a health request, its setup
 check scans the model folder), so the frame calls it on its slower 8s
 timer and right after Start/Stop; everything on the 2s timer reads
-snapshot() instead.
+snapshot() instead. The API calls refresh() too, off any Gradio callback,
+so the crash toast goes through notify_later().
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from backends import BACKENDS
 from core import pipeline
 from core.config import pipeline_relevant
 from ui import state
-from ui.notify import notify
+from ui.notify import notify_later
 
 GREEN, YELLOW, RED = "🟢", "🟡", "🔴"
 
@@ -71,7 +72,7 @@ def refresh() -> Snapshot:
 
     new_crashes = set(not_ready) - _announced
     if new_crashes:
-        notify(f"{', '.join(sorted(new_crashes))} stopped unexpectedly - restart the pipeline "
+        notify_later(f"{', '.join(sorted(new_crashes))} stopped unexpectedly - restart the pipeline "
                "(Settings -> Pipeline).", level="warning")
     _announced = set(not_ready)
 

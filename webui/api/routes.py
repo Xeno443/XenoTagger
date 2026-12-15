@@ -51,7 +51,7 @@ from core import logsetup, pipeline, review, tools
 from core.batch import IMAGE_EXTENSIONS, find_images, name_conflicts
 from ui import pipeline_status, state
 from ui.downloads_queue import download_enqueue, download_snapshot
-from ui.notify import notify
+from ui.notify import notify_later
 from ui.operation import current_operation, operation_blocked_by, operation_end, operation_lock, operation_try_start
 from ui.tab_tools import TOOLS
 
@@ -335,7 +335,7 @@ def settings_set(values: dict):
     changed = [f.name for f in dataclasses.fields(new) if getattr(old, f.name) != getattr(new, f.name)]
     if changed:
         log.info("API: settings saved: %s", logsetup.changed_settings(old, new))
-        notify("Settings changed through the API - reload the page to see them.", level="info")
+        notify_later("Settings changed through the API - reload the page to see them.", level="info")
     if renamed:
         log.info("API: variant names adjusted: %s", ", ".join(f"{r['from']} -> {r['to']}" for r in renamed))
     snap = pipeline_status.refresh()

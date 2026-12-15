@@ -1,8 +1,17 @@
-"""notify() - the one place a Gradio popup toast gets fired."""
+"""notify() - the one place a Gradio popup toast gets fired.
+
+notify() needs a Gradio callback. Code that may run anywhere else (API
+routes and the API batch thread, app.main at launch, and
+pipeline_status.refresh(), which both callbacks and the API call) uses
+notify_later(): it logs at once and queues the toast; the frame's 2s
+tick pops the queue with flush_pending(). With several pages open, the
+first page's tick gets the toast (the same as a crash toast always was)."""
 
 from __future__ import annotations
 
 import logging
+import threading
+from collections import deque
 
 import gradio as gr
 
@@ -32,8 +41,27 @@ def notify(text: str, level: str = "info") -> None:
     Must be called from inside a real Gradio callback (click/tick/load
     handler) - like gr.Info/Warning themselves, it needs Gradio's request
     context, so it can't be called from a raw background thread (e.g. the
-    batch/download/install worker threads) - those still have to route
-    through a queue/state that a polling handler relays from, the same
-    pattern already used for lifecycle infotext boxes."""
+    batch/download/install worker threads) - use notify_later() there."""
     getattr(log, level)(text)
     _POPUP_FNS[level](text)
+
+
+# Bounded so toasts queued while no page is open can't pile up forever.
+_pending: deque[tuple[str, str]] = deque(maxlen=20)
+_pending_lock = threading.Lock()
+
+
+def notify_later(text: str, level: str = "info") -> None:
+    """notify() for any thread: logs now, toasts on the next 2s tick."""
+    getattr(log, level)(text)
+    with _pending_lock:
+        _pending.append((text, level))
+
+
+def flush_pending() -> None:
+    """The 2s tick's handler: shows the toasts notify_later() queued."""
+    with _pending_lock:
+        items = list(_pending)
+        _pending.clear()
+    for text, level in items:
+        _POPUP_FNS[level](text)

@@ -89,7 +89,7 @@ from core import tag_vocab, tls
 from ui import pipeline_status, state, tab_batch, tab_debuglog, tab_models, tab_review, tab_settings, tab_single, tab_tools
 from ui.context import BuildContext
 from ui.css import ALL_CSS
-from ui.notify import notify
+from ui.notify import flush_pending, notify_later
 from ui.operation import current_operation, operation_lock, operation_status_text
 from core import logsetup
 from ui.tab_debuglog import setup_logging
@@ -291,6 +291,7 @@ def build_app() -> gr.Blocks:
         status_timer.tick(get_status_text, [], [status_bar])
         status_timer.tick(_update_ui_status, [], _run_interrupt_btns)
         status_timer.tick(_fallback_tab_safety_ui, [current_tab_label_state], [main_tabs, current_tab_label_state])
+        status_timer.tick(flush_pending, [], [])  # toasts from outside callbacks (ui.notify)
         for fn, inputs, outputs in ctx.ticks:
             status_timer.tick(fn, inputs, outputs)
 
@@ -406,8 +407,8 @@ def main() -> None:
         _api_mounted = True
         state.launch_info.update(listen=listen, https=https, problem=problem,
                                  urls=api_server.urls(UI_PORT, listen, https))
-        if problem:  # notify() logs it as a warning too
-            notify(f"API network settings not used: {problem}. See Settings -> API.", level="warning")
+        if problem:  # logged as a warning too; toast once a page is open
+            notify_later(f"API network settings not used: {problem}. See Settings -> API.", level="warning")
         demo.block_thread()
 
 
