@@ -9,6 +9,10 @@ settings by surprise. A started pipeline keeps the settings it started
 with; a Save while it runs only says "restart to apply" (toast + status
 bar).
 
+Start/Stop/Restart (and "Start pipeline at launch") run in a thread of
+their own (_progress_ui): a page reload or a closed tab mid-start no
+longer aborts the start.
+
 Lights come from ui.pipeline_status' snapshot (refreshed on the frame's
 8s timer and after Start/Stop): 🟢 ready, 🟡 set up but not running, 🔴
 something missing (Run disabled) or stopped unexpectedly.
@@ -18,6 +22,8 @@ from __future__ import annotations
 
 import itertools
 import logging
+import queue
+import threading
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -164,36 +170,62 @@ def _preview_ui(*values):
     return "  \n".join(notes), preview
 
 
-def _progress_ui(gen, toast: bool = True):
-    """Streams a start/stop generator into (status line, buttons), with a
-    toast on the outcome."""
-    for p in gen:
+def _progress_ui(*steps):
+    """Runs start/stop generators one after another in a thread of their
+    own and streams their progress into (status line, buttons), with a
+    toast on each outcome. steps: (make_generator, toast) pairs - made
+    when their turn comes, so a restart's start reads the settings after
+    its stop.
+
+    Not iterated here directly: Gradio closes this generator when the page
+    reloads or closes, and a start closed mid-load aborts and unloads
+    everything. The thread finishes the job either way; every page sees
+    the result in the status line and lights (core.pipeline.status())."""
+    q: "queue.Queue" = queue.Queue()
+
+    def worker():
+        try:
+            for make, toast in steps:
+                for p in make():
+                    q.put((p, toast))
+        except Exception as exc:  # noqa: BLE001 - report it, don't kill the thread silently
+            log.exception("Pipeline start/stop failed")
+            q.put((pipeline.Progress(f"Pipeline start/stop failed: {exc}", done=True, ok=False), True))
+        finally:
+            q.put(None)
+
+    threading.Thread(target=worker, daemon=True, name="pipeline-start-stop").start()
+    while (item := q.get()) is not None:
+        p, toast = item
         yield (_status_text(), *_button_updates())
         if p.done and toast:
             notify(p.message, level="info" if p.ok else "warning")
     yield (_status_text(), *_button_updates())
 
 
+def _start():
+    return pipeline.start_pipeline(state.current_cfg, BACKENDS)
+
+
 def start_ui():
     if blocked := operation_blocked_by():
         yield (blocked, *_button_updates())
         return
-    yield from _progress_ui(pipeline.start_pipeline(state.current_cfg, BACKENDS))
+    yield from _progress_ui((_start, True))
 
 
 def stop_ui():
     if blocked := operation_blocked_by():
         yield (blocked, *_button_updates())
         return
-    yield from _progress_ui(pipeline.stop_pipeline())
+    yield from _progress_ui((pipeline.stop_pipeline, True))
 
 
 def restart_ui():
     if blocked := operation_blocked_by():
         yield (blocked, *_button_updates())
         return
-    yield from _progress_ui(pipeline.stop_pipeline(), toast=False)
-    yield from _progress_ui(pipeline.start_pipeline(state.current_cfg, BACKENDS))
+    yield from _progress_ui((pipeline.stop_pipeline, False), (_start, True))
 
 
 _autostart_done = False
@@ -210,7 +242,7 @@ def autostart_ui():
         return
     _autostart_done = True
     notify("Starting the pipeline (Start pipeline at launch is on)...")
-    yield from _progress_ui(pipeline.start_pipeline(cfg, BACKENDS))
+    yield from _progress_ui((lambda: pipeline.start_pipeline(cfg, BACKENDS), True))
 
 
 def _tick_ui():
